@@ -39,7 +39,7 @@ export default {
       `* **Strikes Total:** ${total}/3`,
     ];
 
-        const header = total >= 3 ? ['# THRESHOLD REACHED'] : [];
+        const header = total >= 3 ? ['# __THRESHOLD REACHED__'] : [];
     await i.reply(card([...header, ...lines, `* **Infracted By:** ${i.user}`].join('\n')));
 
     try {
