@@ -4,8 +4,9 @@ import moderation from './moderation.js';
 import helper, { saveTag, onMessage } from './helper.js';
 import { reply } from './util.js';
 import { startWeb } from './web.js';
+import automod from './automod.js';
 
-const commands = new Map([...tester, ...moderation, ...helper].map(c => [c.data.name, c]));
+const commands = new Map([...tester, ...moderation, ...helper, ...automod].map(c => [c.data.name, c]));
 const client = new Client({ intents: [G.Guilds, G.GuildMessages, G.MessageContent] });
 
 client.once(Events.ClientReady, async c => {
