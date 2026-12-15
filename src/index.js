@@ -2,7 +2,7 @@ import { Client, Events, GatewayIntentBits as G } from 'discord.js';
 import tester from './tester.js';
 import moderation from './moderation.js';
 import helper, { saveTag, onMessage } from './helper.js';
-import automod from './automod.js';
+import automod, { checkMessage } from './automod.js';
 import infract from './infract.js';
 import { onTesterMessage } from './prefix.js';
 import { reply } from './util.js';
@@ -35,10 +35,15 @@ client.on(Events.InteractionCreate, async i => {
 
 client.on(Events.MessageCreate, async m => {
   try {
+    if (await checkMessage(m)) return;
     if (!await onTesterMessage(m, commands)) await onMessage(m);
   } catch (err) {
     console.error(err);
   }
+});
+
+client.on(Events.MessageUpdate, (old, m) => {
+  if (old.content !== m.content) checkMessage(m).catch(console.error);
 });
 
 startWeb(client);
