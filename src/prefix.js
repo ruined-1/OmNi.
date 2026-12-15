@@ -2,7 +2,7 @@ import { MessageFlags } from 'discord.js';
 
 const PATTERN = /^\.tester[ -](register|infract|pardon|info|list|remove)(?:\s+([\s\S]*))?$/i;
 const USAGE = {
-  register: '.tester register @user IGN game',
+  register: '.tester register @user',
   infract: '.tester infract @user reason',
   pardon: '.tester pardon ID',
   info: '.tester info @user',
