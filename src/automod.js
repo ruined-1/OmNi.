@@ -33,7 +33,20 @@ export async function checkMessage(msg) {
   const reason = `Automod: ${words.join(', ')}`.slice(0, 400);
   await msg.delete().catch(console.error);
 
-  const dm = () => member.send(`Automod action (${action}) in ${msg.guild.name}.`).catch(() => {});
+    const past = { warn: 'warned', mute: 'muted', ban: 'banned' }[action];
+  const notice = [
+    '__**You were automodded.**__',
+    `OmNi. has automodded and ${past} you due to usage of blacklisted word ||${words.join(', ').replace(/\|/g, '')}||.`,
+    '',
+    '-# **Think this was a mistake — Let the Staff Team know.**',
+  ].join('\n');
+
+  const dm = () => member.send({
+    components: [new ContainerBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(notice))],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
+  }).catch(() => {});
   let punished = true;
   try {
     if (action === 'ban') { await dm(); await member.ban({ reason }); }
