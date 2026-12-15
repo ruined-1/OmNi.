@@ -72,4 +72,25 @@ export default [{
     .addSubcommand(s => s.setName('add').setDescription('Block a word')
       .addStringOption(wordOption)
       .addStringOption(o => o.setName('severity').setDescription('Punishment').setRequired(true)
-        .addChoices(...LEVELS.map(
+         .addChoices(...LEVELS.map(l => ({ name: l, value: l })))))
+    .addSubcommand(s => s.setName('remove').setDescription('Unblock a word').addStringOption(wordOption))
+    .addSubcommand(s => s.setName('list').setDescription('Show blocked words')),
+
+  run(i) {
+    const sub = i.options.getSubcommand();
+    if (sub === 'list') {
+      const rows = all('SELECT word, severity FROM automod WHERE guild=?', i.guildId);
+      return reply(i, rows.map(r => `${r.word} (${r.severity})`).join('\n').slice(0, 2000)
+        || 'No blocked words.');
+    }
+    const word = i.options.getString('word').trim().toLowerCase();
+    if (!word.replace(/\*/g, '')) return reply(i, 'Enter a word.');
+    if (sub === 'remove') {
+      const { changes } = run('DELETE FROM automod WHERE guild=? AND word=?', i.guildId, word);
+      return reply(i, changes ? 'Removed.' : 'That word is not on the list.');
+    }
+    run('INSERT OR REPLACE INTO automod VALUES (?,?,?)',
+      i.guildId, word, i.options.getString('severity'));
+    return reply(i, 'Saved.');
+  },
+}];
