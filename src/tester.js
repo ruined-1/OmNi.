@@ -28,13 +28,11 @@ const manager = fn => i => hasRole(i, 'manager_role') ? fn(i) : reply(i, 'Tester
 
 export default [
   {
-    data: cmd('register', 'Register a tester')
-      .addStringOption(text('ign', 64)).addStringOption(text('game', 64)),
+    data: cmd('register', 'Register a tester'),
     run: manager(async i => {
       const u = i.options.getUser('user');
       if (find(i, u.id)) return reply(i, 'Already registered.');
-      run('INSERT INTO testers VALUES (?,?,?,?,?)', i.guildId, u.id,
-        i.options.getString('ign'), i.options.getString('game'), Date.now());
+      run('INSERT INTO testers VALUES (?,?,?,?,?)', i.guildId, u.id);
       const note = await setRole(i, u.id, true);
       await log(i.guild, 'Tester registered', { Tester: u, By: i.user });
       return reply(i, `Registered ${u}.${note}`);
@@ -72,7 +70,7 @@ export default [
       const t = find(i, u.id);
       if (!t) return reply(i, 'Not registered.');
       const list = strikes(i, u.id);
-      return reply(i, (`${u} | IGN: ${t.ign} | Game: ${t.game} | Joined <t:${Math.floor(t.joined / 1000)}:D>\n` +
+      return reply(i, (`${u} | Joined <t:${Math.floor(t.joined / 1000)}:D>\n` +
         `Active infractions: ${list.length}\n` +
         list.slice(0, 10).map(r => `#${r.id}: ${r.reason.slice(0, 120)}`).join('\n')).slice(0, 2000));
     }),
@@ -81,7 +79,7 @@ export default [
     data: cmd('list', 'List testers', false),
     run: manager(i => {
       const rows = all('SELECT * FROM testers WHERE guild=? ORDER BY joined', i.guildId);
-      const out = rows.map(t => `<@${t.user}>: ${t.ign} (${t.game})`).join('\n');
+      const out = rows.map(t => `<@${t.user}>:`).join('\n');
       return reply(i, `**${rows.length} testers**\n${out}`.slice(0, 2000));
     }),
   },
