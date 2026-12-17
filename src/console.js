@@ -72,6 +72,16 @@ rl.on('line', async line => {
     else if (cmd === '/history') await history(Number(args[0]) || 10);
     else if (cmd === '/all') { showAll = !showAll; out(`Showing ${showAll ? 'all channels' : 'current channel only'}`); }
     else if (cmd === '/quit') { await client.destroy(); process.exit(0); }
+        else if (cmd === '/dm') {
+      const body = text.slice(3).trim();
+      if (!process.env.DM_USER_ID) out('Set DM_USER_ID in your .env first.');
+      else if (!body) out('Usage: /dm <text>');
+      else {
+        const user = await client.users.fetch(process.env.DM_USER_ID);
+        await user.send({ content: body, allowedMentions: { parse: [] } });
+        out(clean(`${time(new Date())} [DM -> ${user.username}]: ${body}`));
+      }
+    }
     else if (!channel) out('Join a channel first: /join <number|name>');
     else if (text.startsWith('/') && cmd !== '/say') out('Unknown command. To send text starting with /, use /say <text>');
     else await channel.send({
