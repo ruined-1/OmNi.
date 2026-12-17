@@ -1,4 +1,4 @@
-import { Client, Events, GatewayIntentBits as G, ChannelType, Partials } from 'discord.js';
+import { Client, Events, GatewayIntentBits as G } from 'discord.js';
 import tester from './tester.js';
 import moderation from './moderation.js';
 import helper, { saveTag, onMessage } from './helper.js';
@@ -11,10 +11,7 @@ import { startWeb } from './web.js';
 const all = [...tester.filter(c => c.data.name !== 'tester-infract'), infract,
   ...moderation, ...helper, ...automod];
 const commands = new Map(all.map(c => [c.data.name, c]));
-const client = new Client({
-  intents: [G.Guilds, G.GuildMessages, G.MessageContent, G.DirectMessages],
-  partials: [Partials.Channel], // required for the bot to receive DMs
-});
+const client = new Client({ intents: [G.Guilds, G.GuildMessages, G.MessageContent] });
 
 client.once(Events.ClientReady, async c => {
   try {
@@ -36,15 +33,13 @@ client.on(Events.InteractionCreate, async i => {
   }
 });
 
-client.on(Events.MessageCreate, m => {
-  // Direct messages: only from the one allowed user
-  if (!m.guildId) {
-    if (!process.env.DM_USER_ID || m.author.id !== process.env.DM_USER_ID) return;
-    const files = m.attachments.size ? ` [${m.attachments.size} file(s)]` : '';
-    return out(clean(`${time(m.createdAt)} [DM] ${m.author.username}: ${m.content}${files}`));
+client.on(Events.MessageCreate, async m => {
+  try {
+    if (await checkMessage(m)) return;
+    if (!await onTesterMessage(m, commands)) await onMessage(m);
+  } catch (err) {
+    console.error(err);
   }
-  if (m.guildId !== guild?.id) return;
-  if (m.channelId === channel?.id || showAll) out(fmt(m));
 });
 
 client.on(Events.MessageUpdate, (old, m) => {
