@@ -2,7 +2,19 @@
   "name": "tester-mod-helper-bot",
   "version": "1.0.0",
   "type": "module",
-  "engines": { "node": "^24.17.0" },
-  "scripts": { "start": "node --env-file-if-exists=.env src/index.js", "console": "node --env-file-if-exists=.env src/console.js" },
-  "dependencies": { "discord.js": "^14" }
+  "engines": {
+    "node": "^24.17.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "console": "node --env-file-if-exists=.env src/console.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "discord.js": "^14"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
 }

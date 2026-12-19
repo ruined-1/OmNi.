@@ -1,0 +1,161 @@
+import { MessageFlags, SlashCommandBuilder, type SlashCommandStringOption } from 'discord.js';
+import { getGuildConfig } from '../database/config.ts';
+import { activeInfractions, addRecord, countActiveInfractions, pardonInfraction } from '../database/records.ts';
+import { addTester, findTester, listTesters, removeTester } from '../database/testers.ts';
+import type { CommandContext, TesterCommand } from '../types.ts';
+import { discordTimestamp, ignore } from '../utils/helpers.ts';
+import { logToModChannel } from '../utils/modLog.ts';
+import { MESSAGE_LIMIT, NO_MENTIONS, card, replyEphemeral } from '../utils/replies.ts';
+
+export const STRIKE_LIMIT = 3;
+export const MAX_REASON_LENGTH = 500;
+const INFRACTIONS_SHOWN = 10;
+const INFRACTION_PREVIEW_LENGTH = 120;
+const NOT_A_TESTER = 'That user is not a registered tester.';
+const ROLE_UPDATE_FAILED = ' (I could not update the tester role; check my role position.)';
+
+function testerCommandData(name: string, description: string, withUser = true): SlashCommandBuilder {
+  const builder = new SlashCommandBuilder().setName(`tester-${name}`).setDescription(description);
+  if (withUser) builder.addUserOption(option => option.setName('user').setDescription('Tester').setRequired(true));
+  return builder;
+}
+
+const reasonOption = (option: SlashCommandStringOption) =>
+  option.setName('reason').setDescription('Reason').setRequired(true).setMaxLength(MAX_REASON_LENGTH);
+
+async function setTesterRole(ctx: CommandContext, userId: string, assign: boolean): Promise<string> {
+  const roleId = getGuildConfig(ctx.guildId).tester_role;
+  if (!roleId) return '';
+  try {
+    const member = await ctx.guild.members.fetch(userId);
+    await (assign ? member.roles.add(roleId) : member.roles.remove(roleId));
+    return '';
+  } catch {
+    return ROLE_UPDATE_FAILED;
+  }
+}
+
+export const testerRegister = {
+  data: testerCommandData('register', 'Register a tester'),
+  access: 'manager',
+  async run(ctx) {
+    const user = ctx.options.getUser('user', true);
+    if (findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Already registered.');
+
+    addTester(ctx.guildId, user.id);
+    const roleNote = await setTesterRole(ctx, user.id, true);
+    await logToModChannel(ctx.guild, 'Tester registered', { Tester: user, By: ctx.user });
+    return replyEphemeral(ctx, `Registered ${user}.${roleNote}`);
+  },
+} satisfies TesterCommand;
+
+export const testerRemove = {
+  data: testerCommandData('remove', 'Remove a tester (history is kept)'),
+  access: 'manager',
+  async run(ctx) {
+    const user = ctx.options.getUser('user', true);
+    if (!removeTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Not registered.');
+
+    const roleNote = await setTesterRole(ctx, user.id, false);
+    await logToModChannel(ctx.guild, 'Tester removed', { Tester: user, By: ctx.user });
+    return replyEphemeral(ctx, `Removed ${user}.${roleNote}`);
+  },
+} satisfies TesterCommand;
+
+export const testerPardon = {
+  data: testerCommandData('pardon', 'Void a tester infraction', false)
+    .addIntegerOption(option => option.setName('id').setDescription('Infraction ID').setRequired(true)),
+  access: 'manager',
+  async run(ctx) {
+    const id = ctx.options.getInteger('id', true);
+    if (!pardonInfraction(ctx.guildId, id)) return replyEphemeral(ctx, 'No active infraction with that ID.');
+
+    await logToModChannel(ctx.guild, `Infraction #${id} pardoned`, { By: ctx.user });
+    return replyEphemeral(ctx, 'Pardoned.');
+  },
+} satisfies TesterCommand;
+
+export const testerInfo = {
+  data: testerCommandData('info', 'View a tester'),
+  access: 'manager',
+  run(ctx) {
+    const user = ctx.options.getUser('user', true);
+    const tester = findTester(ctx.guildId, user.id);
+    if (!tester) return replyEphemeral(ctx, 'Not registered.');
+
+    const infractions = activeInfractions(ctx.guildId, user.id);
+    const joined = tester.joined === null ? 'unknown' : discordTimestamp(tester.joined, 'D');
+    const lines = [
+      `${user} | Joined ${joined}`,
+      `Active infractions: ${infractions.length}`,
+      ...infractions.slice(0, INFRACTIONS_SHOWN)
+        .map(record => `#${record.id}: ${record.reason.slice(0, INFRACTION_PREVIEW_LENGTH)}`),
+    ];
+    return replyEphemeral(ctx, lines.join('\n').slice(0, MESSAGE_LIMIT));
+  },
+} satisfies TesterCommand;
+
+export const testerList = {
+  data: testerCommandData('list', 'List testers', false),
+  access: 'manager',
+  run(ctx) {
+    const testers = listTesters(ctx.guildId);
+    const mentions = testers.map(tester => `<@${tester.user}>`).join('\n');
+    return replyEphemeral(ctx, `**${testers.length} testers**\n${mentions}`.slice(0, MESSAGE_LIMIT));
+  },
+} satisfies TesterCommand;
+
+export const testerInfract = {
+  data: new SlashCommandBuilder()
+    .setName('tester').setDescription('Tester actions')
+    .addSubcommand(sub => sub.setName('infract').setDescription('Tester Infract')
+      .addUserOption(option => option.setName('user').setDescription('Tester').setRequired(true))
+      .addStringOption(reasonOption)),
+  access: 'manager',
+  async run(ctx) {
+    const user = ctx.options.getUser('user', true);
+    if (!findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
+
+    const reason = ctx.options.getString('reason', true);
+    addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
+    const strikes = countActiveInfractions(ctx.guildId, user.id);
+
+    const details = [
+      `## Tester Infracted • ${user}`,
+      '',
+      `* **Date of Infraction:** ${discordTimestamp(Date.now(), 'f')}`,
+      '* **Strike Added:** +1',
+      `* **Reason of Infraction**: ${reason}`,
+      `* **Strikes Total:** ${strikes}/${STRIKE_LIMIT}`,
+    ];
+    const thresholdHeader = strikes >= STRIKE_LIMIT ? ['# __THRESHOLD REACHED__'] : [];
+    await ctx.reply(card([...thresholdHeader, ...details, `* **Infracted By:** ${ctx.user}`].join('\n')));
+
+    try {
+      await user.send(card(details.join('\n')));
+    } catch {
+      await ctx.followUp({ content: `Could not DM ${user}.`, flags: MessageFlags.Ephemeral, allowedMentions: NO_MENTIONS });
+    }
+    await logToModChannel(ctx.guild, 'Tester infraction', { Tester: user, Reason: reason, Active: strikes, By: ctx.user });
+  },
+} satisfies TesterCommand;
+
+export const testerInfractLegacy = {
+  data: testerCommandData('infract', 'Give a tester an infraction').addStringOption(reasonOption),
+  access: 'manager',
+  async run(ctx) {
+    const user = ctx.options.getUser('user', true);
+    if (!findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
+
+    const reason = ctx.options.getString('reason', true);
+    const id = addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
+    const strikes = activeInfractions(ctx.guildId, user.id).length;
+    await logToModChannel(ctx.guild, `Tester infraction #${id}`, { Tester: user, Reason: reason, Active: strikes, By: ctx.user });
+    await user.send(`You received a tester infraction in ${ctx.guild.name}: ${reason}`).catch(ignore);
+
+    const limitNote = strikes >= STRIKE_LIMIT ? ' Limit reached: review this tester.' : '';
+    return replyEphemeral(ctx, `Infraction #${id} added (${strikes}/${STRIKE_LIMIT}).${limitNote}`);
+  },
+} satisfies TesterCommand;
+
+export const testerCommands = [testerRegister, testerPardon, testerInfo, testerList, testerRemove, testerInfract];

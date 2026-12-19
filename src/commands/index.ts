@@ -1,0 +1,22 @@
+import type { SlashCommand } from '../types.ts';
+import { denyAccess, hasAccess, type AccessTarget } from '../utils/access.ts';
+import { automod } from './automod.ts';
+import { moderationCommands } from './moderation.ts';
+import { setup } from './setup.ts';
+import { tagCommands } from './tags.ts';
+import { testerCommands } from './tester.ts';
+
+export const commands: readonly SlashCommand[] = [
+  ...testerCommands,
+  ...moderationCommands,
+  ...tagCommands,
+  setup,
+  automod,
+];
+
+export const commandsByName = new Map(commands.map(command => [command.data.name, command]));
+
+export function runCommand<Ctx extends AccessTarget>(command: SlashCommand<Ctx>, ctx: Ctx): unknown {
+  if (command.access && !hasAccess(ctx, command.access)) return denyAccess(ctx, command.access);
+  return command.run(ctx);
+}
