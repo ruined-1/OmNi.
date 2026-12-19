@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-const db = new DatabaseSync(process.env.DB_PATH || 'bot.db');
+export const db = new DatabaseSync(process.env.DB_PATH || 'bot.db');
 db.exec(`
 CREATE TABLE IF NOT EXISTS config (guild TEXT PRIMARY KEY, prefix TEXT DEFAULT '?',
   log_channel TEXT, manager_role TEXT, tester_role TEXT, helper_role TEXT);

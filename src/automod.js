@@ -11,7 +11,6 @@ const MUTE_MINUTES = 10;
 const wordOption = o => o.setName('word').setDescription('Word or phrase')
   .setRequired(true).setMaxLength(60);
 
-// "bad" matches the whole word; "*bad*" also matches inside longer words
 function pattern(word) {
   const core = word.replace(/^\*+|\*+$/g, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const start = word.startsWith('*') ? '' : '(?<![\\p{L}\\p{N}])';

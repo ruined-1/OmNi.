@@ -5,10 +5,8 @@ const client = new Client({ intents: [G.Guilds, G.GuildMessages, G.MessageConten
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 let guild, channel, showAll = false;
 
-// Strip terminal control characters so a message can't mess with your terminal
 const clean = s => s.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '');
 
-// Print above the line you're typing without breaking it
 const out = text => {
   readline.clearLine(process.stdout, 0);
   readline.cursorTo(process.stdout, 0);

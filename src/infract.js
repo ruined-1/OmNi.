@@ -2,7 +2,6 @@ import { SlashCommandBuilder, ContainerBuilder, TextDisplayBuilder, MessageFlags
 import { get } from './db.js';
 import { reply, hasRole, log, addRecord } from './util.js';
 
-// A container with no accent color has no sidebar
 const card = content => ({
   components: [new ContainerBuilder()
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))],

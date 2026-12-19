@@ -3,8 +3,7 @@ import { config, run } from './db.js';
 
 export const reply = (i, content) =>
   i.reply({ content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
-
-// Server managers always pass; otherwise the configured role is required.
+.
 export const hasRole = (i, key) =>
   i.memberPermissions.has(P.ManageGuild) || i.member.roles.cache.has(config(i.guildId)[key]);
 

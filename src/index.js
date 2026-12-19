@@ -7,6 +7,8 @@ import infract from './infract.js';
 import { onTesterMessage } from './prefix.js';
 import { reply } from './util.js';
 import { startWeb } from './web.js';
+import './restore.js';
+import { backup, startBackups } from './backup.js';
 
 const all = [...tester.filter(c => c.data.name !== 'tester-infract'), infract,
   ...moderation, ...helper, ...automod];
@@ -17,6 +19,7 @@ client.once(Events.ClientReady, async c => {
   try {
     await c.application.commands.set(all.map(x => x.data.toJSON()), process.env.GUILD_ID);
     console.log(`Ready as ${c.user.tag}`);
+    startBackups(c);
   } catch (err) {
     console.error('Could not register commands:', err.message);
   }
@@ -47,5 +50,5 @@ client.on(Events.MessageUpdate, (old, m) => {
 });
 
 startWeb(client);
-process.once('SIGTERM', async () => { await client.destroy(); process.exit(0); });
+process.once('SIGTERM', async () => { await backup(client); await client.destroy(); process.exit(0); });
 client.login(process.env.DISCORD_TOKEN).catch(err => { console.error(err); process.exit(1); });
