@@ -6,7 +6,10 @@ export interface ModRecord {
   reason: string;
 }
 
-const ACTIVE_INFRACTIONS = "FROM records WHERE guild = ? AND user = ? AND type = 'infraction' AND active = 1";
+const STRIKE_EXPIRY_DAYS = 30;
+const ACTIVE_INFRACTIONS = "FROM records WHERE guild = ? AND user = ? AND type = 'infraction' AND active = 1 AND at > ?";
+const expiryCutoff = () => Date.now() - STRIKE_EXPIRY_DAYS * 86_400_000;
+
 
 export function addRecord(guildId: string, userId: string, type: string, reason: string, modId: string): number {
   const { lastInsertRowid } = run(
@@ -16,10 +19,10 @@ export function addRecord(guildId: string, userId: string, type: string, reason:
 }
 
 export const activeInfractions = (guildId: string, userId: string) =>
-  all<ModRecord>(`SELECT id, type, reason ${ACTIVE_INFRACTIONS} ORDER BY id DESC`, guildId, userId);
+  all<ModRecord>(`SELECT id, type, reason ${ACTIVE_INFRACTIONS} ORDER BY id DESC`, guildId, userId, expiryCutoff());
 
 export const countActiveInfractions = (guildId: string, userId: string) =>
-  get<{ total: number }>(`SELECT COUNT(*) AS total ${ACTIVE_INFRACTIONS}`, guildId, userId)?.total ?? 0;
+  get<{ total: number }>(`SELECT COUNT(*) AS total ${ACTIVE_INFRACTIONS}`, guildId, userId, expiryCutoff())?.total ?? 0;
 
 export const pardonInfraction = (guildId: string, id: number) =>
   changed("UPDATE records SET active = 0 WHERE id = ? AND guild = ? AND type = 'infraction' AND active = 1", id, guildId);

@@ -4,6 +4,7 @@ import { env } from '../env.ts';
 import { checkMessage } from '../features/automod.ts';
 import { handleTagModal, handleTagTrigger, isTagModal } from '../features/tags.ts';
 import { handleTesterPrefix } from '../features/testerPrefix.ts';
+import { handleProgramInteraction } from '../features/testerPrograms.ts';
 import { describeError, ignore } from '../utils/helpers.ts';
 import { replyEphemeral } from '../utils/replies.ts';
 
@@ -29,6 +30,7 @@ export async function registerCommands(client: Client<true>): Promise<void> {
 
 export async function onInteraction(interaction: Interaction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
+  if (await handleProgramInteraction(interaction)) return;
   if (interaction.isChatInputCommand()) {
     const command = commandsByName.get(interaction.commandName);
     if (command) await runSafely(interaction, () => runCommand(command, interaction));

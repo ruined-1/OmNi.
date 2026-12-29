@@ -1,3 +1,4 @@
+import { testerProgramCommands } from '../features/testerPrograms.ts';
 import type { SlashCommand } from '../types.ts';
 import { denyAccess, hasAccess, type AccessTarget } from '../utils/access.ts';
 import { automod } from './automod.ts';
@@ -8,6 +9,7 @@ import { testerCommands } from './tester.ts';
 
 export const commands: readonly SlashCommand[] = [
   ...testerCommands,
+  ...testerProgramCommands,
   ...moderationCommands,
   ...tagCommands,
   setup,

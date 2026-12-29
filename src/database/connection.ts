@@ -12,6 +12,12 @@ CREATE TABLE IF NOT EXISTS tags (guild TEXT, keyword TEXT, data TEXT,
   PRIMARY KEY (guild, keyword));
 CREATE TABLE IF NOT EXISTS automod (guild TEXT, word TEXT, severity TEXT,
   PRIMARY KEY (guild, word));
+CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY, guild TEXT, user TEXT, game TEXT,
+  experience TEXT, status TEXT DEFAULT 'pending', at INTEGER);
+CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, guild TEXT, channel TEXT, game TEXT,
+  starts INTEGER, host TEXT, notified INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS session_signups (session INTEGER, user TEXT, PRIMARY KEY (session, user));
+CREATE TABLE IF NOT EXISTS activity (guild TEXT, user TEXT, sessions INTEGER DEFAULT 0, PRIMARY KEY (guild, user));
 `;
 
 let database: DatabaseSync | undefined;

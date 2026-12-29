@@ -3,6 +3,7 @@ import { restoreDatabaseFromBackup } from './backup/restore.ts';
 import { createDatabaseBackups } from './backup/scheduler.ts';
 import { onInteraction, onMessage, onMessageEdit, registerCommands } from './bot/events.ts';
 import { startHealthServer } from './bot/healthServer.ts';
+import { startSessionTimer } from './features/testerPrograms.ts';
 import { env } from './env.ts';
 
 async function main(): Promise<void> {
@@ -15,6 +16,7 @@ async function main(): Promise<void> {
   client.once(Events.ClientReady, async readyClient => {
     await registerCommands(readyClient);
     backups.start();
+    startSessionTimer(readyClient);
   });
   client.on(Events.InteractionCreate, onInteraction);
   client.on(Events.MessageCreate, onMessage);

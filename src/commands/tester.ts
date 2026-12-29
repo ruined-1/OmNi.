@@ -6,6 +6,7 @@ import type { CommandContext, TesterCommand } from '../types.ts';
 import { discordTimestamp, ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
 import { MESSAGE_LIMIT, NO_MENTIONS, card, replyEphemeral } from '../utils/replies.ts';
+import { sessionsAttended } from '../database/programs.ts';
 
 export const STRIKE_LIMIT = 3;
 export const MAX_REASON_LENGTH = 500;
@@ -88,6 +89,7 @@ export const testerInfo = {
     const lines = [
       `${user} | Joined ${joined}`,
       `Active infractions: ${infractions.length}`,
+      `Playtests attended: ${sessionsAttended(ctx.guildId, user.id)}`,
       ...infractions.slice(0, INFRACTIONS_SHOWN)
         .map(record => `#${record.id}: ${record.reason.slice(0, INFRACTION_PREVIEW_LENGTH)}`),
     ];
