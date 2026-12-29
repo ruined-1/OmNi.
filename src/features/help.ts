@@ -8,7 +8,7 @@ const sections: string[][] = [
     '',
     '| Slash Command | Text Command | Description |',
     '|---|---|---|',
-    '| `/tester-register user ign game` | `.tester register @user` | |',
+    '| `/tester-register user` | `.tester register @user` | Registers a tester |',
     '| `/tester infract user reason` | `.tester infract @user reason` | Adds a strike |',
     '| `/tester-pardon id` | `.tester pardon ID` | Voids an infraction |',
     '| `/tester-info user` | `.tester info @user` | Shows details and infraction IDs |',
@@ -32,6 +32,7 @@ const sections: string[][] = [
   ],
   [
     '## Automod',
+    '',
     '*Server Managers*',
     '| Command | Description |',
     '|---|---|',
