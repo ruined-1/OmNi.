@@ -2,6 +2,7 @@ import {
   ActionRowBuilder, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
   type ColorResolvable, type Message, type ModalSubmitInteraction,
 } from 'discord.js';
+import { sendHelp } from './help.ts';
 import { getGuildConfig } from '../database/config.ts';
 import { findTag, saveTag, type TagData } from '../database/tags.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
