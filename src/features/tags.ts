@@ -76,6 +76,9 @@ export async function handleTagTrigger(message: Message): Promise<void> {
   const { prefix } = getGuildConfig(message.guildId);
   if (!message.content.startsWith(prefix)) return;
 
-  const tag = findTag(message.guildId, normalizeKeyword(message.content.slice(prefix.length)));
+  const keyword = normalizeKeyword(message.content.slice(prefix.length));
+  if (keyword === 'help') return sendHelp(message);
+
+  const tag = findTag(message.guildId, keyword);
   if (tag) await message.channel.send({ embeds: [buildEmbed(tag)] });
 }
