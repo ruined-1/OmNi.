@@ -12,6 +12,6 @@ export const env = {
   get discordToken() { return requireEnv('DISCORD_TOKEN'); },
   get guildId() { return optionalEnv('GUILD_ID'); },
   get dbPath() { return optionalEnv('DB_PATH') ?? 'bot.db'; },
-  get port() { return Number(optionalEnv('PORT') ?? 10000); },
+  get port() { return Number(optionalEnv('PORT') ?? 9747); },
   get backupChannelId() { return optionalEnv('BACKUP_CHANNEL_ID'); },
 };
