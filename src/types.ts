@@ -31,10 +31,13 @@ export interface CommandContext extends Replyable {
 
 export type SlashInteraction = ChatInputCommandInteraction<'cached'>;
 export type Access = 'manager' | 'helper';
+export type CommandCategory = 'Tester Management' | 'Moderation' | 'Keyword Embeds' | 'Automod' | 'Settings';
 
 export interface SlashCommand<Ctx = SlashInteraction> {
   data: { readonly name: string; toJSON(): RESTPostAPIChatInputApplicationCommandsJSONBody };
+  category: CommandCategory;
   access?: Access;
+  textCommand?: string;
   run(ctx: Ctx): unknown;
 }
 

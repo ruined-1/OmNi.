@@ -3,10 +3,12 @@ import { getGuildConfig, type RoleColumn } from '../database/config.ts';
 import type { Access, CommandContext } from '../types.ts';
 import { replyEphemeral } from './replies.ts';
 
-const ACCESS_RULES: Record<Access, { role: RoleColumn; denied: string }> = {
-  manager: { role: 'manager_role', denied: 'Tester managers only.' },
-  helper: { role: 'helper_role', denied: 'Helper staff only.' },
+const ACCESS_RULES: Record<Access, { role: RoleColumn; label: string; denied: string }> = {
+  manager: { role: 'manager_role', label: 'Tester Managers', denied: 'Tester managers only.' },
+  helper: { role: 'helper_role', label: 'Helpers', denied: 'Helper staff only.' },
 };
+
+export const accessLabel = (access: Access) => `${ACCESS_RULES[access].label} or Manage Server`;
 
 export type AccessTarget = Pick<CommandContext, 'guildId' | 'member' | 'memberPermissions' | 'reply'>;
 

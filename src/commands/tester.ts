@@ -38,6 +38,8 @@ async function setTesterRole(ctx: CommandContext, userId: string, assign: boolea
 
 export const testerRegister = {
   data: testerCommandData('register', 'Register a tester'),
+  category: 'Tester Management',
+  textCommand: '.tester register',
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
@@ -52,6 +54,8 @@ export const testerRegister = {
 
 export const testerRemove = {
   data: testerCommandData('remove', 'Remove a tester (history is kept)'),
+  category: 'Tester Management',
+  textCommand: '.tester remove',
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
@@ -66,6 +70,8 @@ export const testerRemove = {
 export const testerPardon = {
   data: testerCommandData('pardon', 'Void a tester infraction', false)
     .addIntegerOption(option => option.setName('id').setDescription('Infraction ID').setRequired(true)),
+  category: 'Tester Management',
+  textCommand: '.tester pardon',
   access: 'manager',
   async run(ctx) {
     const id = ctx.options.getInteger('id', true);
@@ -77,7 +83,9 @@ export const testerPardon = {
 } satisfies TesterCommand;
 
 export const testerInfo = {
-  data: testerCommandData('info', 'View a tester'),
+  data: testerCommandData('info', 'View a tester and their infraction IDs'),
+  category: 'Tester Management',
+  textCommand: '.tester info',
   access: 'manager',
   run(ctx) {
     const user = ctx.options.getUser('user', true);
@@ -99,6 +107,8 @@ export const testerInfo = {
 
 export const testerList = {
   data: testerCommandData('list', 'List testers', false),
+  category: 'Tester Management',
+  textCommand: '.tester list',
   access: 'manager',
   run(ctx) {
     const testers = listTesters(ctx.guildId);
@@ -110,9 +120,11 @@ export const testerList = {
 export const testerInfract = {
   data: new SlashCommandBuilder()
     .setName('tester').setDescription('Tester actions')
-    .addSubcommand(sub => sub.setName('infract').setDescription('Tester Infract')
+    .addSubcommand(sub => sub.setName('infract').setDescription('Give a tester a strike')
       .addUserOption(option => option.setName('user').setDescription('Tester').setRequired(true))
       .addStringOption(reasonOption)),
+  category: 'Tester Management',
+  textCommand: '.tester infract',
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
@@ -144,6 +156,7 @@ export const testerInfract = {
 
 export const testerInfractLegacy = {
   data: testerCommandData('infract', 'Give a tester an infraction').addStringOption(reasonOption),
+  category: 'Tester Management',
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);

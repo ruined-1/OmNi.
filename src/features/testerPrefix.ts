@@ -2,6 +2,7 @@ import { MessageFlags, type GuildMember, type Message, type User } from 'discord
 import type { CommandContext, ReplyPayload, TesterCommand } from '../types.ts';
 import { ignore } from '../utils/helpers.ts';
 import { NO_MENTIONS } from '../utils/replies.ts';
+import { commandUsages } from '../utils/usage.ts';
 import { runCommand } from '../commands/index.ts';
 import {
   MAX_REASON_LENGTH, testerInfo, testerInfract, testerList, testerPardon, testerRegister, testerRemove,
@@ -13,17 +14,16 @@ const FOLLOW_UP_LIFETIME_MS = 10_000;
 
 interface Subcommand {
   command: TesterCommand;
-  usage?: string;
   takesUser?: boolean;
 }
 
 const SUBCOMMANDS: Record<string, Subcommand> = {
-  register: { command: testerRegister, usage: '.tester register @user', takesUser: true },
-  infract: { command: testerInfract, usage: '.tester infract @user reason', takesUser: true },
-  pardon: { command: testerPardon, usage: '.tester pardon ID' },
-  info: { command: testerInfo, usage: '.tester info @user', takesUser: true },
+  register: { command: testerRegister, takesUser: true },
+  infract: { command: testerInfract, takesUser: true },
+  pardon: { command: testerPardon },
+  info: { command: testerInfo, takesUser: true },
   list: { command: testerList },
-  remove: { command: testerRemove, usage: '.tester remove @user', takesUser: true },
+  remove: { command: testerRemove, takesUser: true },
 };
 
 interface Arguments {
@@ -100,7 +100,7 @@ export async function handleTesterPrefix(message: Message): Promise<boolean> {
 
   const args = await parseArguments(message, name, subcommand, (match[2] ?? '').trim());
   if (!args) {
-    await message.reply({ content: `Usage: \`${subcommand.usage}\``, allowedMentions: NO_MENTIONS });
+    await message.reply({ content: `Usage: \`${commandUsages(subcommand.command)[0]?.textUsage}\``, allowedMentions: NO_MENTIONS });
     return true;
   }
 

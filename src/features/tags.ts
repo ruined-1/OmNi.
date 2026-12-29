@@ -2,9 +2,9 @@ import {
   ActionRowBuilder, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
   type ColorResolvable, type Message, type ModalSubmitInteraction,
 } from 'discord.js';
-import { sendHelp } from './help.ts';
 import { getGuildConfig } from '../database/config.ts';
 import { findTag, saveTag, type TagData } from '../database/tags.ts';
+import type { CommandCategory } from '../types.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
 import { replyEphemeral } from '../utils/replies.ts';
 
@@ -20,6 +20,12 @@ const FIELDS: readonly { id: keyof TagData; label: string; maxLength: number; re
   { id: 'image', label: 'Image URL (https)', maxLength: 500, required: false },
   { id: 'footer', label: 'Footer', maxLength: 200, required: false },
 ];
+
+export const tagTrigger = {
+  category: 'Keyword Embeds' satisfies CommandCategory,
+  usage: '<keyword>',
+  description: 'Post a keyword embed in chat',
+};
 
 export const normalizeKeyword = (keyword: string) => keyword.trim().toLowerCase();
 export const isTagModal = (customId: string) => customId.startsWith(MODAL_PREFIX);
@@ -77,8 +83,6 @@ export async function handleTagTrigger(message: Message): Promise<void> {
   if (!message.content.startsWith(prefix)) return;
 
   const keyword = normalizeKeyword(message.content.slice(prefix.length));
-  if (keyword === 'help') return sendHelp(message);
-
   const tag = findTag(message.guildId, keyword);
   if (tag) await message.channel.send({ embeds: [buildEmbed(tag)] });
 }

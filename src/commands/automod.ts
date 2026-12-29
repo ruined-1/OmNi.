@@ -43,5 +43,6 @@ export const automod: SlashCommand = {
     .addSubcommand(sub => sub.setName('add').setDescription('Block a word').addStringOption(wordOption).addStringOption(severityOption))
     .addSubcommand(sub => sub.setName('remove').setDescription('Unblock a word').addStringOption(wordOption))
     .addSubcommand(sub => sub.setName('list').setDescription('Show blocked words')),
+  category: 'Automod',
   run: interaction => SUBCOMMANDS[interaction.options.getSubcommand()]?.(interaction),
 };

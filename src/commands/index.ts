@@ -12,8 +12,8 @@ export const commands: readonly SlashCommand[] = [
   ...testerProgramCommands,
   ...moderationCommands,
   ...tagCommands,
-  setup,
   automod,
+  setup,
 ];
 
 export const commandsByName = new Map(commands.map(command => [command.data.name, command]));

@@ -140,6 +140,7 @@ const panel: SlashCommand = {
   data: new SlashCommandBuilder().setName('tester-panel').setDescription('Post the tester application panel')
     .addChannelOption(option => option.setName('channel').setDescription('Where to post (default: here)')
       .addChannelTypes(ChannelType.GuildText)),
+  category: 'Tester Management',
   access: 'manager',
   async run(interaction) {
     const target = interaction.options.getChannel('channel') ?? interaction.channel;
@@ -154,6 +155,7 @@ const sessionCreate: SlashCommand = {
     .addStringOption(option => option.setName('game').setDescription('Game').setRequired(true).setMaxLength(100))
     .addIntegerOption(option => option.setName('minutes').setDescription('Starts in how many minutes')
       .setRequired(true).setMinValue(1).setMaxValue(10_080)),
+  category: 'Tester Management',
   access: 'manager',
   async run(interaction) {
     const { channel } = interaction;

@@ -1,73 +1,69 @@
-import { ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, MessageFlags, type Message } from 'discord.js';
+import {
+  ContainerBuilder, MessageFlags, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder, type Message,
+} from 'discord.js';
+import { commands } from '../commands/index.ts';
+import { getGuildConfig } from '../database/config.ts';
+import type { SlashCommand } from '../types.ts';
+import { accessLabel } from '../utils/access.ts';
+import { commandUsages, type CommandUsage } from '../utils/usage.ts';
+import { normalizeKeyword, tagTrigger } from './tags.ts';
 
-const sections: string[][] = [
-  ['# Bot Commands'],
-  [
-    '## Tester Management',
-    '*Tester Managers and Server Managers*',
-    '',
-    '| Slash Command | Text Command | Description |',
-    '|---|---|---|',
-    '| `/tester-register user` | `.tester register @user` | Registers a tester |',
-    '| `/tester infract user reason` | `.tester infract @user reason` | Adds a strike |',
-    '| `/tester-pardon id` | `.tester pardon ID` | Voids an infraction |',
-    '| `/tester-info user` | `.tester info @user` | Shows details and infraction IDs |',
-    '| `/tester-list` | `.tester list` | Lists testers |',
-    '| `/tester-remove user` | `.tester remove @user` | Removes a tester |',
-  ],
-  [
-    '## Moderation',
-    '*Staff Members*',
-    '',
-    '| Command | Description |',
-    '|---|---|',
-    '| `/kick user [reason]` | Kicks a member |',
-    '| `/ban user [reason]` | Bans a user |',
-    '| `/unban user_id` | Unbans by ID |',
-    '| `/timeout user minutes [reason]` | Times out a member |',
-    '| `/untimeout user [reason]` | Ends a timeout |',
-    '| `/warn user [reason]` | Warns a member |',
-    '| `/history user` | Shows their moderation record |',
-    '| `/purge count` | Deletes up to 100 recent messages (under 14 days old) |',
-  ],
-  [
-    '## Automod',
-    '*Server Managers*',
-    '',
-    '| Command | Description |',
-    '|---|---|',
-    '| `/automod add word severity` | Blocks a word with warn, mute or ban |',
-    '| `/automod remove word` | Unblocks a word |',
-    '| `/automod list` | Shows blocked words |',
-  ],
-  [
-    '## Helping Hand',
-    '*Helper+*',
-    '',
-    '| Command | Permission | Description |',
-    '|---|---|---|',
-    '| `/tag-set keyword` | Helper - Staff | Creates or edits an embed |',
-    '| `/tag-delete keyword` | Helper - Staff | Deletes an embed |',
-    '| `/tag-list` | Everyone | Lists keywords |',
-    '| `?keyword` | Everyone | Posts the embed - [CAN BE USED BY ANYONE] |',
-  ],
-  [
-    '## Settings',
-    '*Server Managers*',
-    '',
-    '`/setup [prefix] [log_channel] [manager_role] [tester_role] [helper_role]`',
-  ],
-];
+const HEADER = '# Bot Commands\n-# `<required>` `[optional]`';
 
-export async function sendHelp(msg: Message) {
-  const container = new ContainerBuilder(); // no accent color = no sidebar
-  sections.forEach((lines, i) => {
-    if (i) container.addSeparatorComponents(new SeparatorBuilder());
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join('\n')));
+interface HelpEntry extends CommandUsage {
+  category: string;
+  permission: string;
+}
+
+function permissionLabel({ access, data }: SlashCommand): string {
+  if (access) return accessLabel(access);
+  const permissions = data.toJSON().default_member_permissions;
+  if (!permissions) return 'Everyone';
+  return new PermissionsBitField(BigInt(permissions)).toArray()
+    .map(name => name.replace('Guild', 'Server').replace(/(?<=[a-z])(?=[A-Z])/g, ' '))
+    .join(', ');
+}
+
+function helpEntries(prefix: string): HelpEntry[] {
+  const entries = commands.flatMap(command => {
+    const permission = permissionLabel(command);
+    return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
   });
-  await msg.reply({
+  return [...entries, { ...tagTrigger, usage: `${prefix}${tagTrigger.usage}`, permission: 'Everyone' }];
+}
+
+function formatSection(category: string, entries: HelpEntry[]): string {
+   // If every entry in the section has the same permission, display it once beneath
+  // the section heading. Otherwise, display each entry's permission alongside its description.
+  const shared = new Set(entries.map(entry => entry.permission)).size === 1 ? entries[0]?.permission : undefined;
+  const lines = entries.flatMap(({ usage, description, textUsage, permission }) => [
+    `- **\`${usage}\`**`,
+    `  ${description}${shared ? '' : ` - *${permission}*`}`,
+    ...(textUsage ? [`  Or type \`${textUsage}\``] : []),
+  ]);
+  return [`## ${category}`, ...(shared ? [`-# ${shared}`] : []), ...lines].join('\n');
+}
+
+export function buildHelpSections(prefix: string): string[] {
+  const categories = Map.groupBy(helpEntries(prefix), entry => entry.category);
+  return [HEADER, ...Array.from(categories, ([category, entries]) => formatSection(category, entries))];
+}
+
+export async function handleHelpTrigger(message: Message): Promise<boolean> {
+  if (message.author.bot || !message.inGuild()) return false;
+  const { prefix } = getGuildConfig(message.guildId);
+  if (!message.content.startsWith(prefix)) return false;
+  if (normalizeKeyword(message.content.slice(prefix.length)) !== 'help') return false;
+
+  const container = new ContainerBuilder();
+  buildHelpSections(prefix).forEach((section, index) => {
+    if (index) container.addSeparatorComponents(new SeparatorBuilder());
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(section));
+  });
+  await message.reply({
     components: [container],
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [], repliedUser: false },
   });
+  return true;
 }

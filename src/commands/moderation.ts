@@ -28,10 +28,10 @@ type ModerationAction = {
   | { requiresMember: false; execute(target: Target<GuildMember | null>): Promise<unknown> }
 );
 
-const commandData = (name: string, permission: bigint) => new SlashCommandBuilder()
-  .setName(name).setDescription(`${name} command`).setDefaultMemberPermissions(permission);
+const commandData = (name: string, description: string, permission: bigint) => new SlashCommandBuilder()
+  .setName(name).setDescription(description).setDefaultMemberPermissions(permission);
 
-const targetCommandData = (name: string, permission: bigint) => commandData(name, permission)
+const targetCommandData = (name: string, description: string, permission: bigint) => commandData(name, description, permission)
   .addUserOption(option => option.setName('user').setDescription('Target').setRequired(true));
 
 const reasonOption = (option: SlashCommandStringOption) =>
@@ -50,6 +50,7 @@ function targetProblem(interaction: SlashInteraction, user: User, member: GuildM
 function moderationCommand(action: ModerationAction): SlashCommand {
   return {
     data: action.data,
+    category: 'Moderation',
     async run(interaction) {
       const user = interaction.options.getUser('user', true);
       const reason = interaction.options.getString('reason') ?? DEFAULT_REASON;
@@ -72,14 +73,14 @@ function moderationCommand(action: ModerationAction): SlashCommand {
 }
 
 const kick = moderationCommand({
-  data: targetCommandData('kick', PermissionFlagsBits.KickMembers).addStringOption(reasonOption),
+  data: targetCommandData('kick', 'Kick a member', PermissionFlagsBits.KickMembers).addStringOption(reasonOption),
   verb: 'kick',
   botNeeds: 'kickable',
   execute: ({ member, reason }) => member.kick(reason),
 });
 
 const ban = moderationCommand({
-  data: targetCommandData('ban', PermissionFlagsBits.BanMembers).addStringOption(reasonOption),
+  data: targetCommandData('ban', 'Ban a user', PermissionFlagsBits.BanMembers).addStringOption(reasonOption),
   verb: 'ban',
   botNeeds: 'bannable',
   requiresMember: false,
@@ -87,7 +88,7 @@ const ban = moderationCommand({
 });
 
 const timeout = moderationCommand({
-  data: targetCommandData('timeout', PermissionFlagsBits.ModerateMembers)
+  data: targetCommandData('timeout', 'Time out a member', PermissionFlagsBits.ModerateMembers)
     .addIntegerOption(option => option.setName('minutes').setDescription('Duration').setRequired(true)
       .setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
     .addStringOption(reasonOption),
@@ -98,21 +99,22 @@ const timeout = moderationCommand({
 });
 
 const untimeout = moderationCommand({
-  data: targetCommandData('untimeout', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
+  data: targetCommandData('untimeout', 'End a timeout', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
   verb: 'untimeout',
   botNeeds: 'moderatable',
   execute: ({ member, reason }) => member.timeout(null, reason),
 });
 
 const warn = moderationCommand({
-  data: targetCommandData('warn', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
+  data: targetCommandData('warn', 'Warn a member by DM', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
   verb: 'warn',
   execute: ({ interaction, user, reason }) => user.send(`Warning in ${interaction.guild.name}: ${reason}`).catch(ignore),
 });
 
 const unban: SlashCommand = {
-  data: commandData('unban', PermissionFlagsBits.BanMembers)
+  data: commandData('unban', 'Unban a user by ID', PermissionFlagsBits.BanMembers)
     .addStringOption(option => option.setName('user_id').setDescription('User ID').setRequired(true)),
+  category: 'Moderation',
   async run(interaction) {
     const userId = interaction.options.getString('user_id', true);
     if (!USER_ID_PATTERN.test(userId)) return replyEphemeral(interaction, 'That is not a user ID.');
@@ -124,7 +126,8 @@ const unban: SlashCommand = {
 };
 
 const history: SlashCommand = {
-  data: targetCommandData('history', PermissionFlagsBits.ModerateMembers),
+  data: targetCommandData('history', `Show a user's moderation record`, PermissionFlagsBits.ModerateMembers),
+  category: 'Moderation',
   run(interaction) {
     const user = interaction.options.getUser('user', true);
     const lines = moderationHistory(interaction.guildId, user.id)
@@ -134,9 +137,10 @@ const history: SlashCommand = {
 };
 
 const purge: SlashCommand = {
-  data: commandData('purge', PermissionFlagsBits.ManageMessages)
+  data: commandData('purge', `Delete up to ${MAX_PURGE} recent messages (under 14 days old)`, PermissionFlagsBits.ManageMessages)
     .addIntegerOption(option => option.setName('count').setDescription(`1-${MAX_PURGE}`).setRequired(true)
       .setMinValue(1).setMaxValue(MAX_PURGE)),
+  category: 'Moderation',
   async run(interaction) {
     const { channel } = interaction;
     if (!channel) return replyEphemeral(interaction, 'Use this in a channel.');

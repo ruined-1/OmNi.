@@ -2,6 +2,7 @@ import type { Client, Interaction, Message, PartialMessage, RepliableInteraction
 import { commands, commandsByName, runCommand } from '../commands/index.ts';
 import { env } from '../env.ts';
 import { checkMessage } from '../features/automod.ts';
+import { handleHelpTrigger } from '../features/help.ts';
 import { handleTagModal, handleTagTrigger, isTagModal } from '../features/tags.ts';
 import { handleTesterPrefix } from '../features/testerPrefix.ts';
 import { handleProgramInteraction } from '../features/testerPrograms.ts';
@@ -43,6 +44,7 @@ export async function onMessage(message: Message): Promise<void> {
   try {
     if (await checkMessage(message)) return;
     if (await handleTesterPrefix(message)) return;
+    if (await handleHelpTrigger(message)) return;
     await handleTagTrigger(message);
   } catch (err) {
     console.error(err);

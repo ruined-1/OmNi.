@@ -15,6 +15,7 @@ const keywordFrom = (interaction: SlashInteraction) => normalizeKeyword(interact
 
 const tagSet: SlashCommand = {
   data: new SlashCommandBuilder().setName('tag-set').setDescription('Create or edit a keyword embed').addStringOption(keywordOption),
+  category: 'Keyword Embeds',
   access: 'helper',
   run(interaction) {
     const keyword = keywordFrom(interaction);
@@ -24,7 +25,8 @@ const tagSet: SlashCommand = {
 };
 
 const tagDelete: SlashCommand = {
-  data: new SlashCommandBuilder().setName('tag-delete').setDescription('Delete a keyword').addStringOption(keywordOption),
+  data: new SlashCommandBuilder().setName('tag-delete').setDescription('Delete a keyword embed').addStringOption(keywordOption),
+  category: 'Keyword Embeds',
   access: 'helper',
   run(interaction) {
     const deleted = deleteTag(interaction.guildId, keywordFrom(interaction));
@@ -33,7 +35,8 @@ const tagDelete: SlashCommand = {
 };
 
 const tagList: SlashCommand = {
-  data: new SlashCommandBuilder().setName('tag-list').setDescription('List keywords'),
+  data: new SlashCommandBuilder().setName('tag-list').setDescription('List available keywords'),
+  category: 'Keyword Embeds',
   run(interaction) {
     const { prefix } = getGuildConfig(interaction.guildId);
     const keywords = listTagKeywords(interaction.guildId).map(keyword => `\`${prefix}${keyword}\``);
