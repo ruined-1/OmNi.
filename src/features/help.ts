@@ -32,8 +32,8 @@ const sections: string[][] = [
   ],
   [
     '## Automod',
-    '',
     '*Server Managers*',
+    '',
     '| Command | Description |',
     '|---|---|',
     '| `/automod add word severity` | Blocks a word with warn, mute or ban |',
