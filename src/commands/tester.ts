@@ -5,7 +5,7 @@ import { addTester, findTester, listTesters, removeTester } from '../database/te
 import type { CommandContext, TesterCommand } from '../types.ts';
 import { discordTimestamp, ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
-import { MESSAGE_LIMIT, NO_MENTIONS, card, replyEphemeral } from '../utils/replies.ts';
+import { MESSAGE_LIMIT, NO_MENTIONS, card, replyEphemeral, respond } from '../utils/replies.ts';
 import { sessionsAttended } from '../database/programs.ts';
 
 export const STRIKE_LIMIT = 3;
@@ -48,7 +48,7 @@ export const testerRegister = {
     addTester(ctx.guildId, user.id);
     const roleNote = await setTesterRole(ctx, user.id, true);
     await logToModChannel(ctx.guild, 'Tester registered', { Tester: user, By: ctx.user });
-    return replyEphemeral(ctx, `Registered ${user}.${roleNote}`);
+    return respond(ctx, 'Tester Registered', { Tester: user, 'Registered By': ctx.user, Warning: roleNote.trim() || undefined });
   },
 } satisfies TesterCommand;
 
@@ -63,7 +63,7 @@ export const testerRemove = {
 
     const roleNote = await setTesterRole(ctx, user.id, false);
     await logToModChannel(ctx.guild, 'Tester removed', { Tester: user, By: ctx.user });
-    return replyEphemeral(ctx, `Removed ${user}.${roleNote}`);
+    return respond(ctx, 'Tester Removed', { Tester: user, 'Removed By': ctx.user, Warning: roleNote.trim() || undefined });
   },
 } satisfies TesterCommand;
 
@@ -78,7 +78,7 @@ export const testerPardon = {
     if (!pardonInfraction(ctx.guildId, id)) return replyEphemeral(ctx, 'No active infraction with that ID.');
 
     await logToModChannel(ctx.guild, `Infraction #${id} pardoned`, { By: ctx.user });
-    return replyEphemeral(ctx, 'Pardoned.');
+    return respond(ctx, 'Infraction Pardoned', { 'Infraction ID': `#${id}`, 'Pardoned By': ctx.user });
   },
 } satisfies TesterCommand;
 
@@ -94,14 +94,14 @@ export const testerInfo = {
 
     const infractions = activeInfractions(ctx.guildId, user.id);
     const joined = tester.joined === null ? 'unknown' : discordTimestamp(tester.joined, 'D');
-    const lines = [
-      `${user} | Joined ${joined}`,
-      `Active infractions: ${infractions.length}`,
-      `Playtests attended: ${sessionsAttended(ctx.guildId, user.id)}`,
-      ...infractions.slice(0, INFRACTIONS_SHOWN)
-        .map(record => `#${record.id}: ${record.reason.slice(0, INFRACTION_PREVIEW_LENGTH)}`),
-    ];
-    return replyEphemeral(ctx, lines.join('\n').slice(0, MESSAGE_LIMIT));
+        return respond(ctx, 'Tester Info', {
+      Tester: user,
+      Joined: joined,
+      'Active Infractions': `${infractions.length}/${STRIKE_LIMIT}`,
+      'Playtests Attended': sessionsAttended(ctx.guildId, user.id),
+    }, infractions.slice(0, INFRACTIONS_SHOWN)
+      .map(record => `- **#${record.id}** ${record.reason.slice(0, INFRACTION_PREVIEW_LENGTH)}`)
+      .join('\n') || 'No active infractions.');
   },
 } satisfies TesterCommand;
 
@@ -113,7 +113,7 @@ export const testerList = {
   run(ctx) {
     const testers = listTesters(ctx.guildId);
     const mentions = testers.map(tester => `<@${tester.user}>`).join('\n');
-    return replyEphemeral(ctx, `**${testers.length} testers**\n${mentions}`.slice(0, MESSAGE_LIMIT));
+    return respond(ctx, `Testers (${testers.length})`, {}, mentions || 'No testers yet.');
   },
 } satisfies TesterCommand;
 

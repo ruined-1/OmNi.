@@ -3,7 +3,7 @@ import { getGuildConfig } from '../database/config.ts';
 import { deleteTag, findTag, listTagKeywords } from '../database/tags.ts';
 import { buildTagModal, normalizeKeyword } from '../features/tags.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
-import { MESSAGE_LIMIT, replyEphemeral } from '../utils/replies.ts';
+import { MESSAGE_LIMIT, replyEphemeral, respond } from '../utils/replies.ts';
 
 const MAX_KEYWORD_LENGTH = 32;
 const KEYWORD_PATTERN = /^[a-z0-9_-]+$/;
@@ -29,8 +29,9 @@ const tagDelete: SlashCommand = {
   category: 'Keyword Embeds',
   access: 'helper',
   run(interaction) {
-    const deleted = deleteTag(interaction.guildId, keywordFrom(interaction));
-    return replyEphemeral(interaction, deleted ? 'Deleted.' : 'No such keyword.');
+    const keyword = keywordFrom(interaction);
+    if (!deleteTag(interaction.guildId, keyword)) return replyEphemeral(interaction, 'No such keyword.');
+    return respond(interaction, 'Keyword Deleted', { Keyword: `\`${keyword}\``, 'Deleted By': interaction.user });
   },
 };
 
@@ -40,7 +41,8 @@ const tagList: SlashCommand = {
   run(interaction) {
     const { prefix } = getGuildConfig(interaction.guildId);
     const keywords = listTagKeywords(interaction.guildId).map(keyword => `\`${prefix}${keyword}\``);
-    return replyEphemeral(interaction, keywords.join(', ').slice(0, MESSAGE_LIMIT) || 'No keywords yet.');
+    return respond(interaction, `Keyword Embeds (${keywords.length})`, { Prefix: `\`${prefix}\`` },
+      keywords.join(', ') || 'No keywords yet.');
   },
 };
 

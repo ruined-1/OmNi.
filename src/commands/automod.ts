@@ -2,7 +2,7 @@ import { PermissionFlagsBits, SlashCommandBuilder, type SlashCommandStringOption
 import { SEVERITIES, blockWord, listBlockedWords, unblockWord, type Severity } from '../database/automod.ts';
 import { WILDCARD } from '../features/automod.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
-import { MESSAGE_LIMIT, replyEphemeral } from '../utils/replies.ts';
+import { replyEphemeral, respond } from '../utils/replies.ts';
 
 const MAX_WORD_LENGTH = 60;
 
@@ -22,17 +22,24 @@ const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => unknown> = 
   add(interaction) {
     const word = wordFrom(interaction);
     if (!word) return replyEphemeral(interaction, 'Enter a word.');
-    blockWord(interaction.guildId, word, interaction.options.getString('severity', true) as Severity);
-    return replyEphemeral(interaction, 'Saved.');
+    const severity = interaction.options.getString('severity', true) as Severity;
+    blockWord(interaction.guildId, word, severity);
+    return respond(interaction, 'Blocked Word Added', {
+      Word: `||${word.replaceAll('|', '')}||`, Punishment: severity, 'Added By': interaction.user,
+    });
   },
   remove(interaction) {
     const word = wordFrom(interaction);
     if (!word) return replyEphemeral(interaction, 'Enter a word.');
-    return replyEphemeral(interaction, unblockWord(interaction.guildId, word) ? 'Removed.' : 'That word is not on the list.');
+    if (!unblockWord(interaction.guildId, word)) return replyEphemeral(interaction, 'That word is not on the list.');
+    return respond(interaction, 'Blocked Word Removed', {
+      Word: `||${word.replaceAll('|', '')}||`, 'Removed By': interaction.user,
+    });
   },
   list(interaction) {
-    const lines = listBlockedWords(interaction.guildId).map(entry => `${entry.word} (${entry.severity})`);
-    return replyEphemeral(interaction, lines.join('\n').slice(0, MESSAGE_LIMIT) || 'No blocked words.');
+    const words = listBlockedWords(interaction.guildId);
+    return respond(interaction, `Blocked Words (${words.length})`, {},
+      words.map(entry => `- ||${entry.word.replaceAll('|', '')}|| (${entry.severity})`).join('\n') || 'No blocked words.');
   },
 };
 

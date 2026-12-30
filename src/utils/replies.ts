@@ -16,3 +16,15 @@ export function card(content: string) {
     allowedMentions: NO_MENTIONS,
   } as const satisfies ReplyPayload;
 }
+
+export function infoCard(title: string, fields: Record<string, unknown> = {}, body?: string) {
+  const rows = Object.entries(fields)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([label, value]) => `* **${label}:** ${value}`);
+  const text = [`## ${title}`, '', ...rows, ...(body ? ['', body] : [])].join('\n');
+  const stamp = `\n\n-# <t:${Math.floor(Date.now() / 1000)}:f>`;
+  return card(text.slice(0, TEXT_DISPLAY_LIMIT - stamp.length) + stamp);
+}
+
+export const respond = (target: Replyable, title: string, fields: Record<string, unknown> = {}, body?: string) =>
+  target.reply(infoCard(title, fields, body));

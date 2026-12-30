@@ -6,7 +6,7 @@ import { getGuildConfig } from '../database/config.ts';
 import { findTag, saveTag, type TagData } from '../database/tags.ts';
 import type { CommandCategory } from '../types.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
-import { replyEphemeral } from '../utils/replies.ts';
+import { replyEphemeral, respond} from '../utils/replies.ts';
 
 const MODAL_PREFIX = 'tag:';
 const MODAL_TITLE_LIMIT = 45;
@@ -74,7 +74,11 @@ export async function handleTagModal(interaction: ModalSubmitInteraction<'cached
   if (problem) return replyEphemeral(interaction, problem);
 
   saveTag(interaction.guildId, keyword, tag);
-  return replyEphemeral(interaction, `Saved. Try \`${getGuildConfig(interaction.guildId).prefix}${keyword}\``);
+  
+  const { prefix } = getGuildConfig(interaction.guildId);
+  return respond(interaction, 'Keyword Saved', {
+    Keyword: `\`${keyword}\``, Trigger: `\`${prefix}${keyword}\``, 'Saved By': interaction.user,
+  });
 }
 
 export async function handleTagTrigger(message: Message): Promise<void> {

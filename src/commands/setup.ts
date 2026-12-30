@@ -1,7 +1,7 @@
 import { ChannelType, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { updateGuildConfig, type ConfigColumn } from '../database/config.ts';
+import { getGuildConfig, updateGuildConfig, type ConfigColumn } from '../database/config.ts';
 import type { SlashCommand } from '../types.ts';
-import { replyEphemeral } from '../utils/replies.ts';
+import { replyEphemeral, respond } from '../utils/replies.ts';
 
 const MAX_PREFIX_LENGTH = 5;
 
@@ -27,6 +27,16 @@ export const setup: SlashCommand = {
     ];
     for (const [column, value] of updates)
       if (value) updateGuildConfig(guildId, column, value);
-    return replyEphemeral(interaction, 'Settings saved.');
+    const config = getGuildConfig(guildId);
+    const channel = (id: string | null) => (id ? `<#${id}>` : 'Not set');
+    const role = (id: string | null) => (id ? `<@&${id}>` : 'Not set');
+    return respond(interaction, 'Settings Saved', {
+      Prefix: `\`${config.prefix}\``,
+      'Log Channel': channel(config.log_channel),
+      'Tester Managers': role(config.manager_role),
+      'Tester Role': role(config.tester_role),
+      Helpers: role(config.helper_role),
+      'Updated By': interaction.user,
+    });
   },
 };

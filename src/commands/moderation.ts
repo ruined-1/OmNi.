@@ -3,7 +3,7 @@ import { addRecord, moderationHistory } from '../database/records.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
 import { ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
-import { replyEphemeral } from '../utils/replies.ts';
+import { replyEphemeral, respond } from '../utils/replies.ts';
 
 const DEFAULT_REASON = 'No reason given.';
 const MAX_REASON_LENGTH = 400;
@@ -37,6 +37,10 @@ const targetCommandData = (name: string, description: string, permission: bigint
 const reasonOption = (option: SlashCommandStringOption) =>
   option.setName('reason').setDescription('Reason').setMaxLength(MAX_REASON_LENGTH);
 
+const PAST_TENSE: Record<string, string> = {
+  kick: 'Kicked', ban: 'Banned', mute: 'Muted', unmute: 'Unmuted', warn: 'Warned',
+};
+
 function targetProblem(interaction: SlashInteraction, user: User, member: GuildMember | null, botNeeds?: ModerationAction['botNeeds']): string | null {
   if (user.id === interaction.user.id || user.id === interaction.client.user.id) return 'Invalid target.';
   if (!member) return null;
@@ -67,7 +71,14 @@ function moderationCommand(action: ModerationAction): SlashCommand {
       await logToModChannel(interaction.guild, `${action.verb} #${id}`, {
         User: `${user} (${user.id})`, Reason: reason, By: interaction.user,
       });
-      return replyEphemeral(interaction, `Done: ${action.verb} ${user}.`);
+      const minutes = interaction.options.getInteger('minutes');
+      return respond(interaction, `Member ${PAST_TENSE[action.verb] ?? action.verb}`, {
+        User: `${user} (${user.id})`,
+        Moderator: interaction.user,
+        Reason: reason,
+        Duration: minutes ? `${minutes} minutes` : undefined,
+        'Case ID': `#${id}`,
+      });
     },
   };
 }
@@ -121,7 +132,7 @@ const unban: SlashCommand = {
 
     await interaction.guild.members.unban(userId);
     await logToModChannel(interaction.guild, 'unban', { User: userId, By: interaction.user });
-    return replyEphemeral(interaction, 'Unbanned.');
+    return respond(interaction, 'User Unbanned', { User: userId, Moderator: interaction.user });
   },
 };
 
@@ -132,7 +143,8 @@ const history: SlashCommand = {
     const user = interaction.options.getUser('user', true);
     const lines = moderationHistory(interaction.guildId, user.id)
       .map(record => `#${record.id} ${record.type}: ${record.reason.slice(0, HISTORY_PREVIEW_LENGTH)}`);
-    return replyEphemeral(interaction, lines.join('\n') || 'Clean record.');
+      return respond(interaction, 'Moderation History', { User: user, 'Records Shown': lines.length },
+      lines.map(line => `- ${line}`).join('\n') || 'Clean record.');
   },
 };
 
@@ -147,7 +159,7 @@ const purge: SlashCommand = {
 
     const deleted = await channel.bulkDelete(interaction.options.getInteger('count', true), true);
     await logToModChannel(interaction.guild, 'purge', { Channel: channel, Count: deleted.size, By: interaction.user });
-    return replyEphemeral(interaction, `Deleted ${deleted.size} messages.`);
+    return respond(interaction, 'Messages Purged', { Channel: channel, Deleted: deleted.size, Moderator: interaction.user });
   },
 };
 

@@ -9,7 +9,7 @@ import {
 import { findCase } from '../database/records.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
 import { discordTimestamp } from '../utils/helpers.ts';
-import { MESSAGE_LIMIT, replyEphemeral } from '../utils/replies.ts';
+import { replyEphemeral, respond } from '../utils/replies.ts';
 
 const DOMAIN_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 
@@ -33,39 +33,48 @@ const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => unknown> = 
       spam_seconds: interaction.options.getInteger('seconds') ?? undefined,
       spam_action: optionalAction(interaction),
     });
-    return replyEphemeral(interaction, 'Anti-spam updated.');
+    const s = getFilterSettings(interaction.guildId);
+    return respond(interaction, 'Anti-Spam Updated', {
+      Status: s.spam_on ? 'On' : 'Off',
+      Trigger: `${s.spam_limit} messages in ${s.spam_seconds}s`,
+      Punishment: s.spam_action,
+      'Updated By': interaction.user,
+    });
   },
   links(interaction) {
     updateFilterSettings(interaction.guildId, {
       links_on: interaction.options.getBoolean('enabled', true) ? 1 : 0,
       links_action: optionalAction(interaction),
     });
-    return replyEphemeral(interaction, 'Link filter updated.');
+    const s = getFilterSettings(interaction.guildId);
+    return respond(interaction, 'Link Filter Updated', {
+      Status: s.links_on ? 'On' : 'Off', Punishment: s.links_action, 'Updated By': interaction.user,
+    });
   },
   'allow-domain'(interaction) {
     const domain = cleanDomain(interaction.options.getString('domain', true));
     if (!DOMAIN_PATTERN.test(domain)) return replyEphemeral(interaction, 'That does not look like a domain.');
     allowDomain(interaction.guildId, domain);
-    return replyEphemeral(interaction, `Links to ${domain} are now allowed.`);
+    return respond(interaction, 'Domain Allowed', { Domain: domain, 'Added By': interaction.user });
   },
   'remove-domain'(interaction) {
-    const removed = removeDomain(interaction.guildId, cleanDomain(interaction.options.getString('domain', true)));
-    return replyEphemeral(interaction, removed ? 'Removed.' : 'That domain is not on the list.');
+    const domain = cleanDomain(interaction.options.getString('domain', true));
+    if (!removeDomain(interaction.guildId, domain)) return replyEphemeral(interaction, 'That domain is not on the list.');
+    return respond(interaction, 'Domain Removed', { Domain: domain, 'Removed By': interaction.user });
   },
   'message-log'(interaction) {
     const channel = interaction.options.getChannel('channel');
     updateFilterSettings(interaction.guildId, { message_log: channel?.id ?? null });
-    return replyEphemeral(interaction, channel ? `Message log set to ${channel}.` : 'Message log turned off.');
+    return respond(interaction, 'Message Log Updated', { Channel: channel ?? 'Off', 'Updated By': interaction.user });
   },
   status(interaction) {
     const s = getFilterSettings(interaction.guildId);
-    const lines = [
-      `Anti-spam: ${s.spam_on ? 'on' : 'off'} (${s.spam_limit} messages in ${s.spam_seconds}s, ${s.spam_action})`,
-      `Link filter: ${s.links_on ? 'on' : 'off'} (${s.links_action})`,
-      `Allowed domains: ${listDomains(interaction.guildId).join(', ') || 'none'}`,
-      `Message log: ${s.message_log ? `<#${s.message_log}>` : 'off'}`,
-    ];
-    return replyEphemeral(interaction, lines.join('\n').slice(0, MESSAGE_LIMIT));
+    return respond(interaction, 'Filter Settings', {
+      'Anti-Spam': `${s.spam_on ? 'On' : 'Off'} (${s.spam_limit} messages in ${s.spam_seconds}s, ${s.spam_action})`,
+      'Link Filter': `${s.links_on ? 'On' : 'Off'} (${s.links_action})`,
+      'Allowed Domains': listDomains(interaction.guildId).join(', ') || 'None',
+      'Message Log': s.message_log ? `<#${s.message_log}>` : 'Off',
+    });
   },
 };
 
@@ -107,7 +116,13 @@ const caseLookup: SlashCommand = {
       `* **Reason:** ${record.reason}`,
       ...(record.type === 'infraction' ? [`* **Status:** ${record.active ? 'Active' : 'Pardoned'}`] : []),
     ];
-    return replyEphemeral(interaction, lines.join('\n').slice(0, MESSAGE_LIMIT));
+    return respond(interaction, `Case #${record.id} • ${record.type}`, {
+      User: `<@${record.user}>`,
+      Moderator: `<@${record.mod}>`,
+      Date: discordTimestamp(record.at, 'f'),
+      Reason: record.reason,
+      Status: record.type === 'infraction' ? (record.active ? 'Active' : 'Pardoned') : undefined,
+    });
   },
 };
 
