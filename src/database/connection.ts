@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS filter_settings (guild TEXT PRIMARY KEY, spam_on INTE
   spam_limit INTEGER DEFAULT 5, spam_seconds INTEGER DEFAULT 5, spam_action TEXT DEFAULT 'mute',
   links_on INTEGER DEFAULT 0, links_action TEXT DEFAULT 'warn', message_log TEXT);
 CREATE TABLE IF NOT EXISTS allowed_domains (guild TEXT, domain TEXT, PRIMARY KEY (guild, domain));
+CREATE TABLE IF NOT EXISTS announcements (id INTEGER PRIMARY KEY, guild TEXT, channel TEXT, title TEXT,
+  body TEXT, next_at INTEGER, repeat_ms INTEGER DEFAULT 0, ping_role TEXT);
+CREATE TABLE IF NOT EXISTS tag_aliases (guild TEXT, alias TEXT, keyword TEXT, PRIMARY KEY (guild, alias));
+CREATE TABLE IF NOT EXISTS tag_buttons (guild TEXT, keyword TEXT, label TEXT, url TEXT,
+  PRIMARY KEY (guild, keyword, label));
 `;
 
 let database: DatabaseSync | undefined;

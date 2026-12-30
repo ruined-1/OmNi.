@@ -1,12 +1,13 @@
 import {
-  ActionRowBuilder, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle,
   type ColorResolvable, type Message, type ModalSubmitInteraction,
 } from 'discord.js';
 import { getGuildConfig } from '../database/config.ts';
-import { findTag, saveTag, type TagData } from '../database/tags.ts';
+import { findTag, listTagButtons, resolveKeyword, saveTag, type TagData } from '../database/tags.ts';
 import type { CommandCategory } from '../types.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
 import { replyEphemeral, respond} from '../utils/replies.ts';
+
 
 const MODAL_PREFIX = 'tag:';
 const MODAL_TITLE_LIMIT = 45;
@@ -74,7 +75,7 @@ export async function handleTagModal(interaction: ModalSubmitInteraction<'cached
   if (problem) return replyEphemeral(interaction, problem);
 
   saveTag(interaction.guildId, keyword, tag);
-  
+
   const { prefix } = getGuildConfig(interaction.guildId);
   return respond(interaction, 'Keyword Saved', {
     Keyword: `\`${keyword}\``, Trigger: `\`${prefix}${keyword}\``, 'Saved By': interaction.user,
@@ -86,7 +87,14 @@ export async function handleTagTrigger(message: Message): Promise<void> {
   const { prefix } = getGuildConfig(message.guildId);
   if (!message.content.startsWith(prefix)) return;
 
-  const keyword = normalizeKeyword(message.content.slice(prefix.length));
+    const keyword = resolveKeyword(message.guildId, normalizeKeyword(message.content.slice(prefix.length)));
   const tag = findTag(message.guildId, keyword);
-  if (tag) await message.channel.send({ embeds: [buildEmbed(tag)] });
+  if (!tag) return;
+
+  const buttons = listTagButtons(message.guildId, keyword).map(button =>
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(button.label).setURL(button.url));
+  await message.channel.send({
+    embeds: [buildEmbed(tag)],
+    components: buttons.length ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [],
+  });
 }

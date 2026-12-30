@@ -5,6 +5,7 @@ import { onInteraction, onMessage, onMessageEdit, registerCommands } from './bot
 import { startHealthServer } from './bot/healthServer.ts';
 import { startSessionTimer } from './features/testerPrograms.ts';
 import { onMessageDelete } from './bot/events.ts';
+import { startAnnouncementTimer } from './features/announcements.ts';
 import { env } from './env.ts';
 
 async function main(): Promise<void> {
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
     await registerCommands(readyClient);
     backups.start();
     startSessionTimer(readyClient);
+    startAnnouncementTimer(readyClient);
   });
   client.on(Events.InteractionCreate, onInteraction);
   client.on(Events.MessageCreate, onMessage);
