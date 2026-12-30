@@ -50,3 +50,20 @@ export const rankOf = (guildId: string, balance: number) =>
 export const topBalances = (guildId: string, limit = 10) =>
   all<{ user: string; balance: number }>(
     'SELECT user, balance FROM economy WHERE guild = ? ORDER BY balance DESC LIMIT ?', guildId, limit);
+
+// Takes the bet and adds the winnings in one step. Returns the new balance, null if the player cannot afford it
+export function settleBet(guildId: string, userId: string, bet: number, returned: number): number | null {
+  getAccount(guildId, userId);
+  const ok = changed(
+    'UPDATE economy SET balance = balance - ? + ? WHERE guild = ? AND user = ? AND balance >= ?',
+    bet, returned, guildId, userId, bet);
+  return ok ? getAccount(guildId, userId).balance : null;
+}
+
+export const takeBet = (guildId: string, userId: string, bet: number) => settleBet(guildId, userId, bet, 0) !== null;
+
+export function payout(guildId: string, userId: string, amount: number): number {
+  getAccount(guildId, userId);
+  run('UPDATE economy SET balance = balance + ? WHERE guild = ? AND user = ?', amount, guildId, userId);
+  return getAccount(guildId, userId).balance;
+}

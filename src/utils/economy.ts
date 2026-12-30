@@ -18,3 +18,5 @@ export const WORK = { min: 50, max: 200, cooldownMs: HOUR };
 export const money = (amount: number) => `${CURRENCY.symbol} ${amount.toLocaleString('en-US')}`;
 export const when = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
 export const randomInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+export const GAMBLING = { minBet: 10, maxBet: 100_000 };
+export const pick = <T>(items: readonly T[]): T => items[randomInt(0, items.length - 1)]!;

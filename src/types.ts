@@ -31,7 +31,7 @@ export interface CommandContext extends Replyable {
 
 export type SlashInteraction = ChatInputCommandInteraction<'cached'>;
 export type Access = 'manager' | 'helper';
-export type CommandCategory = 'Tester Management' | 'Moderation' | 'Keyword Embeds' | 'Automod' | 'Announcements' | 'Economy' | 'Settings';
+export type CommandCategory = 'Tester Management' | 'Moderation' | 'Keyword Embeds' | 'Automod' | 'Announcements' | 'Economy' | 'Settings' | 'Gambling';
 
 export interface SlashCommand<Ctx = SlashInteraction> {
   data: { readonly name: string; toJSON(): RESTPostAPIChatInputApplicationCommandsJSONBody };

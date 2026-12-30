@@ -9,6 +9,7 @@ import { testerCommands } from './tester.ts';
 import { filterCommands } from './filters.ts';
 import { announcementCommands } from '../features/announcements.ts';
 import { economyCommands } from './economy.ts';
+import { gamblingCommands } from './gambling.ts';
 
 export const commands: readonly SlashCommand[] = [
   ...testerCommands,
@@ -18,6 +19,7 @@ export const commands: readonly SlashCommand[] = [
   ...filterCommands,
   ...announcementCommands,
   ...economyCommands,
+  ...gamblingCommands,
   automod,
   setup,
 ];

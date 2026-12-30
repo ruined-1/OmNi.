@@ -11,6 +11,7 @@ import { replyEphemeral } from '../utils/replies.ts';
 import { checkFilters } from '../features/filters.ts';
 import { logDelete, logEdit } from '../features/messageLog.ts';
 import { handleAnnouncementInteraction } from '../features/announcements.ts';
+import { handleGamblingInteraction } from '../commands/gambling.ts';
 
 async function runSafely(interaction: RepliableInteraction, task: () => unknown): Promise<void> {
   try {
@@ -36,6 +37,7 @@ export async function onInteraction(interaction: Interaction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
   if (await handleProgramInteraction(interaction)) return;
   if (await handleAnnouncementInteraction(interaction)) return;
+  if (await handleGamblingInteraction(interaction)) return;
   if (interaction.isChatInputCommand()) {
     const command = commandsByName.get(interaction.commandName);
     if (command) await runSafely(interaction, () => runCommand(command, interaction));
