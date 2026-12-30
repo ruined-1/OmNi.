@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, guild TEXT, channel
   starts INTEGER, host TEXT, notified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS session_signups (session INTEGER, user TEXT, PRIMARY KEY (session, user));
 CREATE TABLE IF NOT EXISTS activity (guild TEXT, user TEXT, sessions INTEGER DEFAULT 0, PRIMARY KEY (guild, user));
+CREATE TABLE IF NOT EXISTS filter_settings (guild TEXT PRIMARY KEY, spam_on INTEGER DEFAULT 0,
+  spam_limit INTEGER DEFAULT 5, spam_seconds INTEGER DEFAULT 5, spam_action TEXT DEFAULT 'mute',
+  links_on INTEGER DEFAULT 0, links_action TEXT DEFAULT 'warn', message_log TEXT);
+CREATE TABLE IF NOT EXISTS allowed_domains (guild TEXT, domain TEXT, PRIMARY KEY (guild, domain));
 `;
 
 let database: DatabaseSync | undefined;

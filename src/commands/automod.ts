@@ -7,7 +7,7 @@ import { MESSAGE_LIMIT, replyEphemeral } from '../utils/replies.ts';
 const MAX_WORD_LENGTH = 60;
 
 const wordOption = (option: SlashCommandStringOption) =>
-  option.setName('word').setDescription('Word or phrase').setRequired(true).setMaxLength(MAX_WORD_LENGTH);
+  option.setName('word').setDescription('Word or Phrase').setRequired(true).setMaxLength(MAX_WORD_LENGTH);
 
 const severityOption = (option: SlashCommandStringOption) =>
   option.setName('severity').setDescription('Punishment').setRequired(true)

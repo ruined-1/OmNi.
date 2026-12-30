@@ -155,7 +155,7 @@ export const testerInfract = {
 } satisfies TesterCommand;
 
 export const testerInfractLegacy = {
-  data: testerCommandData('infract', 'Give a tester an infraction').addStringOption(reasonOption),
+  data: testerCommandData('infract', 'Infract a Tester').addStringOption(reasonOption),
   category: 'Tester Management',
   access: 'manager',
   async run(ctx) {

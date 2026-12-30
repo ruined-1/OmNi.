@@ -6,12 +6,14 @@ import { moderationCommands } from './moderation.ts';
 import { setup } from './setup.ts';
 import { tagCommands } from './tags.ts';
 import { testerCommands } from './tester.ts';
+import { filterCommands } from './filters.ts';
 
 export const commands: readonly SlashCommand[] = [
   ...testerCommands,
   ...testerProgramCommands,
   ...moderationCommands,
   ...tagCommands,
+  ...filterCommands,
   automod,
   setup,
 ];

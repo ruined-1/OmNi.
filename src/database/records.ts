@@ -31,3 +31,11 @@ export const moderationHistory = (guildId: string, userId: string, limit = 15) =
   all<ModRecord>(
     "SELECT id, type, reason FROM records WHERE guild = ? AND user = ? AND type != 'infraction' ORDER BY id DESC LIMIT ?",
     guildId, userId, limit);
+export interface CaseRecord extends ModRecord {
+  user: string;
+  mod: string;
+  at: number;
+  active: number;
+}
+export const findCase = (guildId: string, id: number) =>
+  get<CaseRecord>('SELECT id, type, reason, user, mod, at, active FROM records WHERE guild = ? AND id = ?', guildId, id);

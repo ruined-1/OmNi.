@@ -4,6 +4,7 @@ import { createDatabaseBackups } from './backup/scheduler.ts';
 import { onInteraction, onMessage, onMessageEdit, registerCommands } from './bot/events.ts';
 import { startHealthServer } from './bot/healthServer.ts';
 import { startSessionTimer } from './features/testerPrograms.ts';
+import { onMessageDelete } from './bot/events.ts';
 import { env } from './env.ts';
 
 async function main(): Promise<void> {
@@ -21,6 +22,7 @@ async function main(): Promise<void> {
   client.on(Events.InteractionCreate, onInteraction);
   client.on(Events.MessageCreate, onMessage);
   client.on(Events.MessageUpdate, onMessageEdit);
+  client.on(Events.MessageDelete, onMessageDelete);
 
   startHealthServer(client);
   process.once('SIGTERM', async () => {

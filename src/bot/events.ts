@@ -8,6 +8,8 @@ import { handleTesterPrefix } from '../features/testerPrefix.ts';
 import { handleProgramInteraction } from '../features/testerPrograms.ts';
 import { describeError, ignore } from '../utils/helpers.ts';
 import { replyEphemeral } from '../utils/replies.ts';
+import { checkFilters } from '../features/filters.ts';
+import { logDelete, logEdit } from '../features/messageLog.ts';
 
 async function runSafely(interaction: RepliableInteraction, task: () => unknown): Promise<void> {
   try {
@@ -43,6 +45,7 @@ export async function onInteraction(interaction: Interaction): Promise<void> {
 export async function onMessage(message: Message): Promise<void> {
   try {
     if (await checkMessage(message)) return;
+    if (await checkFilters(message)) return;
     if (await handleTesterPrefix(message)) return;
     if (await handleHelpTrigger(message)) return;
     await handleTagTrigger(message);
@@ -52,5 +55,13 @@ export async function onMessage(message: Message): Promise<void> {
 }
 
 export function onMessageEdit(previous: Message | PartialMessage, current: Message): void {
-  if (previous.content !== current.content) checkMessage(current).catch(console.error);
+  if (previous.content === current.content) return;
+  logEdit(previous, current).catch(console.error);
+  checkMessage(current)
+    .then(handled => handled || checkFilters(current, true))
+    .catch(console.error);
+}
+
+export function onMessageDelete(message: Message | PartialMessage): void {
+  logDelete(message).catch(console.error);
 }

@@ -15,7 +15,20 @@ interface HelpEntry extends CommandUsage {
   permission: string;
 }
 
+const PERMISSION_OVERRIDES: Record<string, string> = {
+  kick: 'Staff or Server Manager',
+  ban: 'Staff with Ban permission or Server Manager',
+  mute: 'Staff or Server Manager',
+  unmute: 'Staff or Server Manager',
+  warn: 'Staff or Server Manager',
+  unban: 'Staff with Ban permissionor Server Manager',
+  history: 'Staff or Server Manager',
+  purge: 'Staff or Server Manager',
+};
+
 function permissionLabel({ access, data }: SlashCommand): string {
+  const override = PERMISSION_OVERRIDES[data.name];
+  if (override) return override;
   if (access) return accessLabel(access);
   const permissions = data.toJSON().default_member_permissions;
   if (!permissions) return 'Everyone';
@@ -29,7 +42,7 @@ function helpEntries(prefix: string): HelpEntry[] {
     const permission = permissionLabel(command);
     return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
   });
-  return [...entries, { ...tagTrigger, usage: `${prefix}${tagTrigger.usage}`, permission: 'Everyone' }];
+  return [...entries, { ...tagTrigger, usage: `${prefix}${tagTrigger.usage}`, permission: 'All Members' }];
 }
 
 function formatSection(category: string, entries: HelpEntry[]): string {

@@ -8,7 +8,7 @@ const ACCESS_RULES: Record<Access, { role: RoleColumn; label: string; denied: st
   helper: { role: 'helper_role', label: 'Helpers', denied: 'Helper staff only.' },
 };
 
-export const accessLabel = (access: Access) => `${ACCESS_RULES[access].label} or Manage Server`;
+export const accessLabel = (access: Access) => `${ACCESS_RULES[access].label} or Server Manager`;
 
 export type AccessTarget = Pick<CommandContext, 'guildId' | 'member' | 'memberPermissions' | 'reply'>;
 

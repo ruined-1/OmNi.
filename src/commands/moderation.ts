@@ -5,7 +5,7 @@ import { ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
 import { replyEphemeral } from '../utils/replies.ts';
 
-const DEFAULT_REASON = 'No reason given';
+const DEFAULT_REASON = 'No reason given.';
 const MAX_REASON_LENGTH = 400;
 const MAX_TIMEOUT_MINUTES = 40320;
 const MAX_PURGE = 100;
@@ -73,34 +73,34 @@ function moderationCommand(action: ModerationAction): SlashCommand {
 }
 
 const kick = moderationCommand({
-  data: targetCommandData('kick', 'Kick a member', PermissionFlagsBits.KickMembers).addStringOption(reasonOption),
+  data: targetCommandData('kick', 'Kick a member.', PermissionFlagsBits.KickMembers).addStringOption(reasonOption),
   verb: 'kick',
   botNeeds: 'kickable',
   execute: ({ member, reason }) => member.kick(reason),
 });
 
 const ban = moderationCommand({
-  data: targetCommandData('ban', 'Ban a user', PermissionFlagsBits.BanMembers).addStringOption(reasonOption),
+  data: targetCommandData('ban', 'Ban a member.', PermissionFlagsBits.BanMembers).addStringOption(reasonOption),
   verb: 'ban',
   botNeeds: 'bannable',
   requiresMember: false,
   execute: ({ interaction, user, reason }) => interaction.guild.members.ban(user, { reason }),
 });
 
-const timeout = moderationCommand({
-  data: targetCommandData('timeout', 'Time out a member', PermissionFlagsBits.ModerateMembers)
+const mute = moderationCommand({
+  data: targetCommandData('mute', 'Mute a member.', PermissionFlagsBits.ModerateMembers)
     .addIntegerOption(option => option.setName('minutes').setDescription('Duration').setRequired(true)
       .setMinValue(1).setMaxValue(MAX_TIMEOUT_MINUTES))
     .addStringOption(reasonOption),
-  verb: 'timeout',
+  verb: 'mute',
   botNeeds: 'moderatable',
   execute: ({ interaction, member, reason }) =>
     member.timeout(interaction.options.getInteger('minutes', true) * 60_000, reason),
 });
 
-const untimeout = moderationCommand({
-  data: targetCommandData('untimeout', 'End a timeout', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
-  verb: 'untimeout',
+const unmute = moderationCommand({
+  data: targetCommandData('unmute', 'Unmute a member.', PermissionFlagsBits.ModerateMembers).addStringOption(reasonOption),
+  verb: 'unmute',
   botNeeds: 'moderatable',
   execute: ({ member, reason }) => member.timeout(null, reason),
 });
@@ -151,4 +151,4 @@ const purge: SlashCommand = {
   },
 };
 
-export const moderationCommands = [kick, ban, timeout, untimeout, warn, unban, history, purge];
+export const moderationCommands = [kick, ban, mute, unmute, warn, unban, history, purge];
