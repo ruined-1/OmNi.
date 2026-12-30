@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS announcements (id INTEGER PRIMARY KEY, guild TEXT, ch
 CREATE TABLE IF NOT EXISTS tag_aliases (guild TEXT, alias TEXT, keyword TEXT, PRIMARY KEY (guild, alias));
 CREATE TABLE IF NOT EXISTS tag_buttons (guild TEXT, keyword TEXT, label TEXT, url TEXT,
   PRIMARY KEY (guild, keyword, label));
+CREATE TABLE IF NOT EXISTS economy (guild TEXT, user TEXT, balance INTEGER DEFAULT 0,
+  last_daily INTEGER DEFAULT 0, last_work INTEGER DEFAULT 0, streak INTEGER DEFAULT 0,
+  PRIMARY KEY (guild, user));
 `;
 
 let database: DatabaseSync | undefined;

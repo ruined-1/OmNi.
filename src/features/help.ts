@@ -24,6 +24,7 @@ const PERMISSION_OVERRIDES: Record<string, string> = {
   unban: 'Staff with Ban permissionor Server Manager',
   history: 'Staff or Server Manager',
   purge: 'Staff or Server Manager',
+  case: 'Staff or Server Manager',
 };
 
 function permissionLabel({ access, data }: SlashCommand): string {
