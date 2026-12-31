@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS economy (guild TEXT, user TEXT, balance INTEGER DEFAU
   PRIMARY KEY (guild, user));
 CREATE TABLE IF NOT EXISTS rob_state (guild TEXT, user TEXT, last_rob INTEGER DEFAULT 0,
   protected_until INTEGER DEFAULT 0, PRIMARY KEY (guild, user));
+CREATE TABLE IF NOT EXISTS rigs (guild TEXT, user TEXT, mode TEXT, rounds INTEGER, PRIMARY KEY (guild, user));
+CREATE TABLE IF NOT EXISTS admin_log (id INTEGER PRIMARY KEY, guild TEXT, admin TEXT, action TEXT,
+  target TEXT, detail TEXT, at INTEGER);
 `;
 
 let database: DatabaseSync | undefined;

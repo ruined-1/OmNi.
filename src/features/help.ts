@@ -39,7 +39,7 @@ function permissionLabel({ access, data }: SlashCommand): string {
 }
 
 function helpEntries(prefix: string): HelpEntry[] {
-  const entries = commands.flatMap(command => {
+  const entries = commands.filter(command => !command.hidden).flatMap(command => {
     const permission = permissionLabel(command);
     return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
   });

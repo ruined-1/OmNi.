@@ -8,11 +8,22 @@ import { GAMBLING, money, pick, randomInt } from '../utils/economy.ts';
 import { ignore } from '../utils/helpers.ts';
 import { NO_MENTIONS, replyEphemeral } from '../utils/replies.ts';
 import { COLORS, richContainer, richReply } from '../utils/style.ts';
+import { consumeRig, type RigMode } from '../database/admin.ts';
 
 const betOption = (option: SlashCommandIntegerOption) =>
   option.setName('bet').setDescription(`Amount to bet (${GAMBLING.minBet}-${GAMBLING.maxBet.toLocaleString('en-US')})`)
     .setRequired(true).setMinValue(GAMBLING.minBet).setMaxValue(GAMBLING.maxBet);
 const betFrom = (interaction: SlashInteraction) => interaction.options.getInteger('bet', true);
+// An admin-set outcome for this player, if any. Only used up when they can afford the bet
+const riggedFor = (interaction: SlashInteraction, bet: number): RigMode | null =>
+  getAccount(interaction.guildId, interaction.user.id).balance >= bet
+    ? consumeRig(interaction.guildId, interaction.user.id) : null;
+
+const until = <T>(make: () => T, ok: (value: T) => boolean): T => {
+  let value = make();
+  for (let tries = 0; tries < 500 && !ok(value); tries++) value = make();
+  return value;
+};
 const cantAfford = (interaction: SlashInteraction, bet: number) =>
   replyEphemeral(interaction, `You do not have ${money(bet)}.`);
 
@@ -58,7 +69,8 @@ const coinflip: SlashCommand = {
   run(interaction) {
     const bet = betFrom(interaction);
     const side = interaction.options.getString('side', true);
-    const landed = pick(['heads', 'tails']);
+    const rig = riggedFor(interaction, bet);
+    const landed = rig ? (rig === 'win' ? side : side === 'heads' ? 'tails' : 'heads') : pick(['heads', 'tails']);
     return settle(interaction, { icon: '🪙', title: 'Royal Coinflip' }, bet, landed === side ? bet * 2 : 0,
       `You called **${side}**.\nThe golden coin landed on **${landed}**.`);
   },
@@ -71,8 +83,11 @@ const dice: SlashCommand = {
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
-    const [a, b] = rollTwo();
-    const [c, d] = rollTwo();
+    const rig = riggedFor(interaction, bet);
+    const [[a, b], [c, d]] = until(() => [rollTwo(), rollTwo()] as const, ([mine, theirs]) => {
+        const diff = mine[0] + mine[1] - (theirs[0] + theirs[1]);
+        return rig === null || (rig === 'win' ? diff > 0 : diff < 0);
+    });
     const you = a + b;
     const dealer = c + d;
     const returned = you > dealer ? bet * 2 : you === dealer ? bet : 0;
@@ -86,12 +101,16 @@ const SYMBOL_WEIGHTS: Record<string, number> = { '🍒': 8, '🍋': 6, '🍇': 5
 const REEL = Object.entries(SYMBOL_WEIGHTS).flatMap(([symbol, count]) => Array<string>(count).fill(symbol));
 const THREE_OF_A_KIND: Record<string, number> = { '🍒': 4, '🍋': 6, '🍇': 10, '🔔': 25, '💎': 100, '7️⃣': 250 };
 
+type Reels = readonly [string, string, string];
+const spin = (): Reels => [pick(REEL), pick(REEL), pick(REEL)];
 const slots: SlashCommand = {
   data: game('slots', 'Spin the slot machine', b => b.addIntegerOption(betOption)),
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
-    const reels = [pick(REEL), pick(REEL), pick(REEL)] as const;
+    const rig = riggedFor(interaction, bet);
+    const reels: Reels = rig === 'win' ? ((s: string) => [s, s, s] as const)(pick(['🍒', '🍋', '🍇', '🔔']))
+      : rig === 'lose' ? until(spin, r => new Set(r).size === 3) : spin();
     const [a, b, c] = reels;
     let multiplier = 0;
     let note = 'No match this time.';
@@ -135,8 +154,11 @@ const roulette: SlashCommand = {
     const number = interaction.options.getInteger('number');
     if ((choice === null) === (number === null)) return replyEphemeral(interaction, 'Choose either a pick or a number, not both.');
 
-    const spun = randomInt(0, 36);
-    const won = number !== null ? spun === number : OUTSIDE_BETS[choice!]!(spun);
+    const rig = riggedFor(interaction, bet);
+    const wins = (n: number) => (number !== null ? n === number : OUTSIDE_BETS[choice!]!(n));
+    const everyNumber = Array.from({ length: 37 }, (_, n) => n);
+    const spun = rig ? pick(everyNumber.filter(n => wins(n) === (rig === 'win'))) : randomInt(0, 36);
+    const won = wins(spun);
     const multiplier = number !== null || choice === 'green' ? 36 : 2;
     const color = colorOf(spun);
     return settle(interaction, { icon: '🎡', title: 'Grand Roulette' }, bet, won ? bet * multiplier : 0,
@@ -246,6 +268,27 @@ function arm(g: BlackjackGame): void {
   g.timer.unref();
 }
 
+function takeCard(deck: Card[], matches: (card: Card) => boolean): Card {
+  const index = deck.findIndex(matches);
+  return deck.splice(index === -1 ? deck.length - 1 : index, 1)[0]!;
+}
+const isTen = (card: Card) => FACE_CARDS.includes(card.rank);
+const ofRank = (rank: string) => (card: Card) => card.rank === rank;
+
+function deal(rig: RigMode | null): Pick<BlackjackGame, 'deck' | 'player' | 'dealer'> {
+  const deck = newDeck();
+  if (!rig) return { deck, player: [deck.pop()!, deck.pop()!], dealer: [deck.pop()!, deck.pop()!] };
+  const win = rig === 'win';
+  const player = [takeCard(deck, isTen), takeCard(deck, win ? isTen : ofRank('6'))];
+  const dealer = win
+    ? [takeCard(deck, ofRank('6')), takeCard(deck, isTen)]
+    : [takeCard(deck, isTen), takeCard(deck, ofRank('9'))];
+  // The end of the deck is drawn first: stack it so hitting, standing or doubling all end the same way.
+  deck.push(takeCard(deck, isTen), takeCard(deck, isTen));
+  if (win) deck.push(takeCard(deck, ofRank('A')));
+  return { deck, player, dealer };
+}
+
 const blackjack: SlashCommand = {
   data: game('blackjack', 'Play a hand of blackjack', b => b.addIntegerOption(betOption)),
   category: 'Gambling',
@@ -255,10 +298,8 @@ const blackjack: SlashCommand = {
     const bet = betFrom(interaction);
     if (!takeBet(guildId, user.id, bet)) return cantAfford(interaction, bet);
 
-    const deck = newDeck();
     const g: BlackjackGame = {
-      id: nextGameId++, guild: guildId, user: user.id, bet, deck,
-      player: [deck.pop()!, deck.pop()!], dealer: [deck.pop()!, deck.pop()!], interaction,
+      id: nextGameId++, guild: guildId, user: user.id, bet, ...deal(consumeRig(guildId, user.id)), interaction,
     };
     games.set(gameKey(guildId, user.id), g);
     if (total(g.player) === 21) return interaction.reply(view(g, finish(g, true)));
