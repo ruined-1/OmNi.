@@ -67,3 +67,16 @@ export function payout(guildId: string, userId: string, amount: number): number 
   run('UPDATE economy SET balance = balance + ? WHERE guild = ? AND user = ?', amount, guildId, userId);
   return getAccount(guildId, userId).balance;
 }
+
+export const getRobState = (guildId: string, userId: string) =>
+  get<{ last_rob: number; protected_until: number }>(
+    'SELECT last_rob, protected_until FROM rob_state WHERE guild = ? AND user = ?', guildId, userId)
+  ?? { last_rob: 0, protected_until: 0 };
+
+export const setRobCooldown = (guildId: string, userId: string, at: number) =>
+  run('INSERT INTO rob_state (guild, user, last_rob) VALUES (?, ?, ?) ON CONFLICT(guild, user) DO UPDATE SET last_rob = excluded.last_rob',
+    guildId, userId, at);
+
+export const protectUser = (guildId: string, userId: string, until: number) =>
+  run('INSERT INTO rob_state (guild, user, protected_until) VALUES (?, ?, ?) ON CONFLICT(guild, user) DO UPDATE SET protected_until = excluded.protected_until',
+    guildId, userId, until);

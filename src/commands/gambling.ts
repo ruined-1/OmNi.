@@ -1,12 +1,13 @@
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, SlashCommandBuilder,
-  TextDisplayBuilder, type Interaction, type SlashCommandIntegerOption, type SlashCommandOptionsOnlyBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder,
+  type Interaction, type SlashCommandIntegerOption,
 } from 'discord.js';
 import { getAccount, payout, settleBet, takeBet } from '../database/economy.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
 import { GAMBLING, money, pick, randomInt } from '../utils/economy.ts';
 import { ignore } from '../utils/helpers.ts';
-import { NO_MENTIONS, TEXT_DISPLAY_LIMIT, replyEphemeral, respond } from '../utils/replies.ts';
+import { NO_MENTIONS, replyEphemeral } from '../utils/replies.ts';
+import { COLORS, richContainer, richReply } from '../utils/style.ts';
 
 const betOption = (option: SlashCommandIntegerOption) =>
   option.setName('bet').setDescription(`Amount to bet (${GAMBLING.minBet}-${GAMBLING.maxBet.toLocaleString('en-US')})`)
@@ -15,26 +16,37 @@ const betFrom = (interaction: SlashInteraction) => interaction.options.getIntege
 const cantAfford = (interaction: SlashInteraction, bet: number) =>
   replyEphemeral(interaction, `You do not have ${money(bet)}.`);
 
-function outcome(bet: number, returned: number): string {
-  if (returned > bet) return `Won ${money(returned - bet)}`;
-  if (returned === bet) return 'Push (bet returned)';
-  return `Lost ${money(bet)}`;
+function headline(bet: number, returned: number): string {
+  const multiple = returned / bet;
+  if (returned === 0) return `💸 You lost ${money(bet)}`;
+  if (returned === bet) return '🤝 Push — your bet is returned';
+  if (multiple >= 20) return `👑 JACKPOT! +${money(returned - bet)}`;
+  if (multiple >= 5) return `💎 BIG WIN! +${money(returned - bet)}`;
+  return `🎉 You won ${money(returned - bet)}!`;
 }
+const colorFor = (bet: number, returned: number) =>
+  returned > bet ? COLORS.gold : returned === bet ? COLORS.push : COLORS.loss;
+const betStats = (bet: number, returned: number, balance: number) => [
+  ['💰', 'Bet', money(bet)], ['💎', 'Payout', money(returned)], ['👑', 'Balance', money(balance)],
+] as const;
+
+interface Table { icon: string; title: string }
 
 // Charges the bet, pays any winnings, and posts the result card
-function settle(interaction: SlashInteraction, title: string, bet: number, returned: number, body: string) {
+function settle(interaction: SlashInteraction, table: Table, bet: number, returned: number, body: string) {
   const balance = settleBet(interaction.guildId, interaction.user.id, bet, returned);
   if (balance === null) return cantAfford(interaction, bet);
-  return respond(interaction, title, {
-    Player: interaction.user, Result: outcome(bet, returned), Bet: money(bet), Balance: money(balance),
-  }, body);
+  return richReply(interaction, {
+    user: interaction.user, ...table, headline: headline(bet, returned), body,
+    stats: betStats(bet, returned, balance), color: colorFor(bet, returned),
+  });
 }
 
-const game = (
-  name: string,
-  description: string,
-  build: (b: SlashCommandBuilder) => SlashCommandBuilder | SlashCommandOptionsOnlyBuilder,
-) => build(new SlashCommandBuilder().setName(name).setDescription(description));
+const game = (name: string, description: string, build: (b: SlashCommandBuilder) => void) => {
+  const command = new SlashCommandBuilder().setName(name).setDescription(description);
+  build(command);
+  return command;
+};
 
 // Coinflip
 const coinflip: SlashCommand = {
@@ -47,8 +59,8 @@ const coinflip: SlashCommand = {
     const bet = betFrom(interaction);
     const side = interaction.options.getString('side', true);
     const landed = pick(['heads', 'tails']);
-    return settle(interaction, 'Coinflip', bet, landed === side ? bet * 2 : 0,
-      `You called **${side}**. The coin landed on **${landed}**.`);
+    return settle(interaction, { icon: '🪙', title: 'Royal Coinflip' }, bet, landed === side ? bet * 2 : 0,
+      `You called **${side}**.\nThe golden coin landed on **${landed}**.`);
   },
 };
 
@@ -64,8 +76,8 @@ const dice: SlashCommand = {
     const you = a + b;
     const dealer = c + d;
     const returned = you > dealer ? bet * 2 : you === dealer ? bet : 0;
-    return settle(interaction, 'Dice', bet, returned,
-      `🎲 You rolled ${a} + ${b} = **${you}**\n🎲 Dealer rolled ${c} + ${d} = **${dealer}**`);
+    return settle(interaction, { icon: '🎲', title: 'High Roller Dice' }, bet, returned,
+      `🎲 **You** rolled ${a} + ${b} = **${you}**\n🎩 **Dealer** rolled ${c} + ${d} = **${dealer}**`);
   },
 };
 
@@ -82,15 +94,16 @@ const slots: SlashCommand = {
     const reels = [pick(REEL), pick(REEL), pick(REEL)] as const;
     const [a, b, c] = reels;
     let multiplier = 0;
-    let note = 'No match.';
+    let note = 'No match this time.';
     if (a === b && b === c) {
       multiplier = THREE_OF_A_KIND[a] ?? 0;
-      note = `**Three of a kind!** Pays ${multiplier}x.`;
+      note = `✨ **Three of a kind!** Pays ${multiplier}x ✨`;
     } else if (a === b || b === c || a === c) {
       multiplier = 1;
       note = 'Two of a kind. Your bet is returned.';
     }
-    return settle(interaction, 'Slots', bet, bet * multiplier, `## [ ${reels.join(' | ')} ]\n${note}`);
+    return settle(interaction, { icon: '🎰', title: 'Golden Slots' }, bet, bet * multiplier,
+      `## 「 ${reels.join(' ┃ ')} 」\n${note}`);
   },
 };
 
@@ -126,8 +139,8 @@ const roulette: SlashCommand = {
     const won = number !== null ? spun === number : OUTSIDE_BETS[choice!]!(spun);
     const multiplier = number !== null || choice === 'green' ? 36 : 2;
     const color = colorOf(spun);
-    return settle(interaction, 'Roulette', bet, won ? bet * multiplier : 0,
-      `You bet on **${number ?? choice}**.\nThe ball landed on ${COLOR_EMOJI[color]} **${spun}** (${color}).`);
+    return settle(interaction, { icon: '🎡', title: 'Grand Roulette' }, bet, won ? bet * multiplier : 0,
+      `You bet on **${number ?? choice}**.\n## ${COLOR_EMOJI[color]} ${spun} ${COLOR_EMOJI[color]}\nThe ball landed on **${color}**.`);
   },
 };
 
@@ -144,6 +157,7 @@ interface BlackjackGame {
   interaction: SlashInteraction;
   timer?: NodeJS.Timeout;
 }
+interface Result { note: string; returned: number; balance: number }
 
 const SUITS = ['♠', '♥', '♦', '♣'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -177,30 +191,29 @@ const gameKey = (guild: string, user: string) => `${guild}:${user}`;
 const button = (action: string, id: number, label: string, style: ButtonStyle, disabled = false) =>
   new ButtonBuilder().setCustomId(`bj:${action}:${id}`).setLabel(label).setStyle(style).setDisabled(disabled);
 
-function view(g: BlackjackGame, result?: string) {
+function view(g: BlackjackGame, result?: Result) {
   const dealer = result ? `${show(g.dealer)} (${total(g.dealer)})` : `${show([g.dealer[0]!])} \`??\``;
-  const text = [
-    '## Blackjack', '',
-    `* **Player:** <@${g.user}>`,
-    `* **Bet:** ${money(g.bet)}`, '',
-    `**Your hand:** ${show(g.player)} (${total(g.player)})`,
-    `**Dealer:** ${dealer}`,
-    ...(result ? ['', result] : []),
-  ].join('\n').slice(0, TEXT_DISPLAY_LIMIT);
-
-  const container = new ContainerBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
+  const hands = `🎩 **Dealer** ${dealer}\n\n🧑 **You** ${show(g.player)} (${total(g.player)})`;
+  const container = richContainer({
+    user: g.interaction.user, icon: '🃏', title: 'Blackjack Table',
+    headline: result ? headline(g.bet, result.returned) : '🎩 Your move',
+    body: result ? `${hands}\n\n${result.note}` : hands,
+    stats: result
+      ? betStats(g.bet, result.returned, result.balance)
+      : [['💰', 'Bet', money(g.bet)]],
+    color: result ? colorFor(g.bet, result.returned) : COLORS.felt,
+  });
   if (!result) {
-    const canDouble = g.player.length === 2;
     container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
       button('hit', g.id, 'Hit', ButtonStyle.Primary),
       button('stand', g.id, 'Stand', ButtonStyle.Secondary),
-      button('double', g.id, 'Double Down', ButtonStyle.Success, !canDouble)));
+      button('double', g.id, 'Double Down', ButtonStyle.Success, g.player.length !== 2)));
   }
-  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: NO_MENTIONS } as const;
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_MENTIONS };
 }
 
-// Plays out the dealer, pays the player, ends the game and returns the result text
-function finish(g: BlackjackGame, natural = false): string {
+// Plays out the dealer, pays the player and ends the game
+function finish(g: BlackjackGame, natural = false, prefix = ''): Result {
   clearTimeout(g.timer);
   games.delete(gameKey(g.guild, g.user));
 
@@ -213,7 +226,7 @@ function finish(g: BlackjackGame, natural = false): string {
   if (natural) {
     const push = dealer === 21;
     returned = push ? g.bet : Math.floor(g.bet * 2.5);
-    note = push ? 'Both have blackjack. Push.' : '**Blackjack!** Pays 3:2.';
+    note = push ? 'Both have blackjack. Push.' : '✨ **Blackjack!** Pays 3:2 ✨';
   } else if (player > 21) note = 'You busted.';
   else if (dealer > 21) { returned = g.bet * 2; note = 'The dealer busted. You win!'; }
   else if (player > dealer) { returned = g.bet * 2; note = 'You beat the dealer!'; }
@@ -221,15 +234,14 @@ function finish(g: BlackjackGame, natural = false): string {
   else note = 'The dealer wins.';
 
   const balance = returned > 0 ? payout(g.guild, g.user, returned) : getAccount(g.guild, g.user).balance;
-  return `${note}\n**${outcome(g.bet, returned)}** • Balance: ${money(balance)}`;
+  return { note: prefix + note, returned, balance };
 }
 
 function arm(g: BlackjackGame): void {
   clearTimeout(g.timer);
   g.timer = setTimeout(() => {
     if (games.get(gameKey(g.guild, g.user))?.id !== g.id) return;
-    const result = `⏰ Out of time, so you stand.\n${finish(g)}`;
-    g.interaction.editReply(view(g, result)).catch(ignore);
+    g.interaction.editReply(view(g, finish(g, false, '⏰ Out of time, so you stand.\n'))).catch(ignore);
   }, TURN_LIMIT_MS);
   g.timer.unref();
 }

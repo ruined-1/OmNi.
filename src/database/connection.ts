@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS tag_buttons (guild TEXT, keyword TEXT, label TEXT, ur
 CREATE TABLE IF NOT EXISTS economy (guild TEXT, user TEXT, balance INTEGER DEFAULT 0,
   last_daily INTEGER DEFAULT 0, last_work INTEGER DEFAULT 0, streak INTEGER DEFAULT 0,
   PRIMARY KEY (guild, user));
+CREATE TABLE IF NOT EXISTS rob_state (guild TEXT, user TEXT, last_rob INTEGER DEFAULT 0,
+  protected_until INTEGER DEFAULT 0, PRIMARY KEY (guild, user));
 `;
 
 let database: DatabaseSync | undefined;
