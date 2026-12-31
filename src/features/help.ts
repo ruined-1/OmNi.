@@ -39,10 +39,12 @@ function permissionLabel({ access, data }: SlashCommand): string {
 }
 
 function helpEntries(prefix: string): HelpEntry[] {
-  const entries = commands.filter(command => !command.hidden).flatMap(command => {
-    const permission = permissionLabel(command);
-    return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
-  });
+  const entries = commands
+    .filter(command => !command.hidden)
+    .flatMap(command => {
+      const permission = permissionLabel(command);
+      return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
+    });
   return [...entries, { ...tagTrigger, usage: `${prefix}${tagTrigger.usage}`, permission: 'All Members' }];
 }
 
@@ -63,21 +65,45 @@ export function buildHelpSections(prefix: string): string[] {
   return [HEADER, ...Array.from(categories, ([category, entries]) => formatSection(category, entries))];
 }
 
+const PAGE_LIMIT = 3500;
+
+function paginate(sections: string[]): string[][] {
+  const pages: string[][] = [];
+  let page: string[] = [];
+  let length = 0;
+  for (const text of sections) {
+    const section = text.slice(0, 3900);
+    if (page.length && length + section.length > PAGE_LIMIT) {
+      pages.push(page);
+      page = [];
+      length = 0;
+    }
+    page.push(section);
+    length += section.length;
+  }
+  if (page.length) pages.push(page);
+  return pages;
+}
+
 export async function handleHelpTrigger(message: Message): Promise<boolean> {
   if (message.author.bot || !message.inGuild()) return false;
   const { prefix } = getGuildConfig(message.guildId);
   if (!message.content.startsWith(prefix)) return false;
   if (normalizeKeyword(message.content.slice(prefix.length)) !== 'help') return false;
 
-  const container = new ContainerBuilder();
-  buildHelpSections(prefix).forEach((section, index) => {
-    if (index) container.addSeparatorComponents(new SeparatorBuilder());
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(section));
-  });
-  await message.reply({
-    components: [container],
-    flags: MessageFlags.IsComponentsV2,
-    allowedMentions: { parse: [], repliedUser: false },
-  });
+  for (const [index, sections] of paginate(buildHelpSections(prefix)).entries()) {
+    const container = new ContainerBuilder();
+    sections.forEach((section, i) => {
+      if (i) container.addSeparatorComponents(new SeparatorBuilder());
+      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(section));
+    });
+    const payload = {
+      components: [container],
+      flags: MessageFlags.IsComponentsV2 as const,
+      allowedMentions: { parse: [], repliedUser: false },
+    };
+    if (index === 0) await message.reply(payload);
+    else await message.channel.send(payload);
+  }
   return true;
 }
