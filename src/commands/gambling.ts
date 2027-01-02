@@ -12,7 +12,7 @@ import { consumeRig, type RigMode } from '../database/admin.ts';
 
 const betOption = (option: SlashCommandStringOption) =>
   option.setName('bet').setDescription('Amount: a number, all, half, 1/4, 25%, 10k...')
-    .setRequired(true).setMaxLength(20);
+    .setRequired(true).setMaxLength(20).setAutocomplete(true);
 
 const BET_WORDS: Record<string, number> = {
   all: 1, max: 1, allin: 1, 'all in': 1, 'all-in': 1, half: 0.5, quarter: 0.25, third: 1 / 3,
@@ -45,6 +45,31 @@ function parseBet(input: string, balance: number): number | string {
 
 const betFrom = (interaction: SlashInteraction) =>
   parseBet(interaction.options.getString('bet', true), getAccount(interaction.guildId, interaction.user.id).balance);
+
+const BET_COMMANDS = new Set(['coinflip', 'dice', 'slots', 'roulette', 'blackjack']);
+const BET_PRESETS = [['Half', 'half'], ['Quarter', '1/4'], ['Tenth', '10%']] as const;
+
+export async function handleBetAutocomplete(interaction: Interaction): Promise<boolean> {
+  if (!interaction.isAutocomplete() || !BET_COMMANDS.has(interaction.commandName) || !interaction.guildId) return false;
+  const focused = interaction.options.getFocused(true);
+  if (focused.name !== 'bet') return false;
+
+  const { balance } = getAccount(interaction.guildId, interaction.user.id);
+  const typed = String(focused.value).trim();
+  const choices = [{ name: `👛 Your wallet: ${money(balance)}`, value: 'all' }];
+
+  if (typed) {
+    const amount = parseBet(typed, balance);
+    if (typeof amount === 'number') choices.push({ name: `Bet ${money(amount)}`, value: typed.slice(0, 100) });
+  } else {
+    for (const [label, value] of BET_PRESETS) {
+      const amount = parseBet(value, balance);
+      if (typeof amount === 'number') choices.push({ name: `${label} — ${money(amount)}`, value });
+    }
+  }
+  await interaction.respond(choices).catch(ignore);
+  return true;
+}
 
 // An admin-set outcome for this player, if any. Only used up when they can afford the bet
 const riggedFor = (interaction: SlashInteraction, bet: number): RigMode | null =>
