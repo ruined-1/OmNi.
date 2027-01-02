@@ -1,24 +1,22 @@
-import { PermissionFlagsBits, type GuildMember, type Message } from 'discord.js';
-import type { Severity } from '../database/automod.ts';
+import { PermissionFlagsBits, type Message } from 'discord.js';
 import { getFilterSettings } from '../database/filters.ts';
-import { addRecord } from '../database/records.ts';
-import { ignore } from '../utils/helpers.ts';
-import { logToModChannel } from '../utils/modLog.ts';
-import { TEXT_DISPLAY_LIMIT, card } from '../utils/replies.ts';
+import { authorMember } from '../utils/helpers.ts';
+import { MINUTE, SECOND } from '../utils/time.ts';
+import { enforce } from './enforcement.ts';
 
-const MUTE_MINUTES = 10;
-const REASON_LIMIT = 400;
 const LINK_PATTERN = /(?:https?:\/\/|www\.)[^\s<>]+|\b(?:discord\.gg|discord(?:app)?\.com\/invite)\/[^\s<>]+/gi;
 const TRAILING_PUNCTUATION = /[)\].,!?;:'"*_~|]+$/;
-const PAST_TENSE: Record<Severity, string> = { warn: 'warned', mute: 'muted', ban: 'banned' };
+const SPAM_MEMORY = MINUTE;
 
 interface Sent { at: number; id: string; channelId: string }
-const recent = new Map<string, Sent[]>();
+const recentMessages = new Map<string, Sent[]>();
 
 setInterval(() => {
-  const cutoff = Date.now() - 60_000;
-  for (const [key, list] of recent) if ((list.at(-1)?.at ?? 0) < cutoff) recent.delete(key);
-}, 60_000).unref();
+  const cutoff = Date.now() - SPAM_MEMORY;
+  for (const [key, list] of recentMessages) if ((list.at(-1)?.at ?? 0) < cutoff) recentMessages.delete(key);
+}, SPAM_MEMORY).unref();
+
+const spamKey = (message: Message<true>) => `${message.guildId}:${message.author.id}`;
 
 function hostOf(link: string): string | null {
   const cleaned = link.replace(TRAILING_PUNCTUATION, '');
@@ -33,84 +31,49 @@ function blockedHosts(content: string, allowed: string[]): string[] {
   const links = content.match(LINK_PATTERN);
   if (!links) return [];
   const hosts = links.map(hostOf).filter((host): host is string => host !== null);
-  return [...new Set(hosts.filter(host => !allowed.some(domain => host === domain || host.endsWith(`.${domain}`))))];
+  const isAllowed = (host: string) => allowed.some(domain => host === domain || host.endsWith(`.${domain}`));
+  return [...new Set(hosts.filter(host => !isAllowed(host)))];
 }
 
 function trackSpam(message: Message<true>, windowMs: number): Sent[] {
-  const key = `${message.guildId}:${message.author.id}`;
   const now = Date.now();
-  const list = (recent.get(key) ?? []).filter(sent => now - sent.at < windowMs);
+  const list = (recentMessages.get(spamKey(message)) ?? []).filter(sent => now - sent.at < windowMs);
   list.push({ at: now, id: message.id, channelId: message.channelId });
-  recent.set(key, list);
+  recentMessages.set(spamKey(message), list);
   return list;
 }
 
-async function punish(member: GuildMember, severity: Severity, reason: string, cause: string): Promise<boolean> {
-  const notice = card([
-    '__**You were automodded.**__',
-    `OmNi. has automodded and ${PAST_TENSE[severity]} you due to ${cause}.`,
-    '',
-    '-# **Think this was a mistake — Let the Staff Team know.**',
-  ].join('\n'));
-  try {
-    if (severity === 'ban') {
-      await member.send(notice).catch(ignore);
-      await member.ban({ reason });
-    } else {
-      if (severity === 'mute') await member.timeout(MUTE_MINUTES * 60_000, reason);
-      await member.send(notice).catch(ignore);
-    }
-    await addRecord(member.guild.id, member.id, severity, reason, member.client.user.id);
-    return true;
-  } catch (err) {
-    console.error(err);
-    return false;
-  }
-}
-
-async function trigger(
-  message: Message<true>, member: GuildMember, severity: Severity,
-  label: string, cause: string, detail: string, shown = detail,
-): Promise<boolean> {
-  const punished = await punish(member, severity, `${label}: ${detail}`.slice(0, REASON_LIMIT), cause);
-  const action = punished ? severity.charAt(0).toUpperCase() + severity.slice(1) : 'None';
-  const summary = [
-    `**${label} Triggered by ${message.author}**`,
-    `Detected: ${shown}`,
-    `Punished: ${punished ? 'Yes' : 'No'}`,
-    `Action Taken: ${action}`,
-  ].join('\n').slice(0, TEXT_DISPLAY_LIMIT);
-
-  await message.channel.send(card(summary));
-  await logToModChannel(message.guild, label, { User: message.author, Action: action, Detected: shown });
-  return true;
-}
-
-export async function checkFilters(message: Message, edited = false): Promise<boolean> {
-  if (message.author.bot || !message.inGuild()) return false;
+export async function checkFilters(message: Message<true>, edited = false): Promise<boolean> {
   const settings = await getFilterSettings(message.guildId);
   if (!settings.spamEnabled && !settings.linksEnabled) return false;
 
-  const member = message.member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
+  const member = await authorMember(message);
   if (!member || member.permissions.has(PermissionFlagsBits.ManageMessages)) return false;
 
   if (settings.linksEnabled) {
-    const hosts = blockedHosts(message.content, settings.allowedDomains);
-    if (hosts.length) {
+    const hosts = blockedHosts(message.content, settings.allowedDomains).join(', ');
+    if (hosts) {
       await message.delete().catch(console.error);
-      return trigger(message, member, settings.linksAction, 'Link Filter', 'posting a link that is not allowed',
-        hosts.join(', '), `||${hosts.join(', ')}||`);
+      return enforce(message, member, {
+        label: 'Link Filter',
+        severity: settings.linksAction,
+        cause: 'posting a link that is not allowed',
+        detail: hosts,
+        shown: `||${hosts}||`,
+      });
     }
   }
 
   if (settings.spamEnabled && !edited) {
-    const burst = trackSpam(message, settings.spamSeconds * 1000);
+    const burst = trackSpam(message, settings.spamSeconds * SECOND);
     if (burst.length >= settings.spamLimit) {
-      recent.delete(`${message.guildId}:${message.author.id}`);
+      recentMessages.delete(spamKey(message));
       const here = burst.filter(sent => sent.channelId === message.channelId).map(sent => sent.id);
       await message.channel.bulkDelete(here, true).catch(console.error);
-      return trigger(message, member, settings.spamAction, 'Anti-Spam', 'spamming',
-        `${burst.length} messages in ${settings.spamSeconds}s`);
+      const detail = `${burst.length} messages in ${settings.spamSeconds}s`;
+      return enforce(message, member, {
+        label: 'Anti-Spam', severity: settings.spamAction, cause: 'spamming', detail, shown: detail,
+      });
     }
   }
   return false;

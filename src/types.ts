@@ -1,6 +1,7 @@
 import type {
-  ChatInputCommandInteraction, Client, ContainerBuilder, Guild, GuildMember, MessageFlags,
-  MessageMentionOptions, PermissionsBitField, RESTPostAPIChatInputApplicationCommandsJSONBody, User,
+  AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ContainerBuilder, Guild, GuildMember,
+  MessageFlags, MessageMentionOptions, ModalSubmitInteraction, PermissionsBitField,
+  RESTPostAPIChatInputApplicationCommandsJSONBody, StringSelectMenuInteraction, User, UserSelectMenuInteraction,
 } from 'discord.js';
 
 export interface ReplyPayload {
@@ -31,7 +32,10 @@ export interface CommandContext extends Replyable {
 
 export type SlashInteraction = ChatInputCommandInteraction<'cached'>;
 export type Access = 'manager' | 'helper';
-export type CommandCategory = 'Tester Management' | 'Moderation' | 'Keyword Embeds' | 'Automod' | 'Announcements' | 'Economy' | 'Settings' | 'Gambling' | 'Admin';
+
+export type CommandCategory =
+  | 'Tester Management' | 'Moderation' | 'Keyword Embeds' | 'Automod' | 'Announcements'
+  | 'Economy' | 'Gambling' | 'Settings' | 'Admin';
 
 export interface SlashCommand<Ctx = SlashInteraction> {
   data: { readonly name: string; toJSON(): RESTPostAPIChatInputApplicationCommandsJSONBody };
@@ -40,6 +44,17 @@ export interface SlashCommand<Ctx = SlashInteraction> {
   textCommand?: string;
   hidden?: boolean;
   run(ctx: Ctx): unknown;
+  autocomplete?(interaction: AutocompleteInteraction<'cached'>): Promise<unknown>;
 }
 
 export type TesterCommand = SlashCommand<CommandContext>;
+
+type ComponentMethod<Interaction> = (interaction: Interaction, args: string[]) => Promise<unknown>;
+
+export interface ComponentHandler {
+  scope: string;
+  button?: ComponentMethod<ButtonInteraction<'cached'>>;
+  modal?: ComponentMethod<ModalSubmitInteraction<'cached'>>;
+  stringSelect?: ComponentMethod<StringSelectMenuInteraction<'cached'>>;
+  userSelect?: ComponentMethod<UserSelectMenuInteraction<'cached'>>;
+}

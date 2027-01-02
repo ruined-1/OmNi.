@@ -3,9 +3,10 @@ import {
   claimDaily, claimRobAttempt, claimWork, getAccount, getRobState, protectUser, rankOf, topBalances, transfer,
 } from '../database/economy.ts';
 import type { SlashCommand } from '../types.ts';
-import { DAILY, MAX_PAY, ROB, WORK, bar, money, randomInt, tierOf, when } from '../utils/economy.ts';
+import { DAILY, MAX_PAY, ROB, WORK, bar, money, randomInt, tierOf } from '../utils/economy.ts';
 import { replyEphemeral } from '../utils/replies.ts';
 import { COLORS, richReply } from '../utils/style.ts';
+import { relativeTime } from '../utils/time.ts';
 
 const JOBS: ((pay: string) => string)[] = [
   pay => `You fixed a broken game build and were paid ${pay}.`,
@@ -45,7 +46,7 @@ const dailyCommand: SlashCommand = {
     const account = await getAccount(guildId, user.id);
     const now = Date.now();
     const readyAt = account.lastDaily + DAILY.cooldownMs;
-    const alreadyClaimed = `You already claimed your daily reward. Come back ${when(readyAt)}.`;
+    const alreadyClaimed = `You already claimed your daily reward. Come back ${relativeTime(readyAt)}.`;
     if (now < readyAt) return replyEphemeral(interaction, alreadyClaimed);
 
     const keepsStreak = account.lastDaily > 0 && now - account.lastDaily <= DAILY.streakWindowMs;
@@ -62,7 +63,7 @@ const dailyCommand: SlashCommand = {
         ['🎁', 'Base Reward', money(DAILY.reward)],
         ['🔥', 'Streak Bonus', bonus ? `+${money(bonus)}` : undefined],
         ['👑', 'Balance', money(balance)],
-        ['⏳', 'Next Claim', when(now + DAILY.cooldownMs)],
+        ['⏳', 'Next Claim', relativeTime(now + DAILY.cooldownMs)],
       ],
     });
   },
@@ -76,7 +77,7 @@ const workCommand: SlashCommand = {
     const account = await getAccount(guildId, user.id);
     const now = Date.now();
     const readyAt = account.lastWork + WORK.cooldownMs;
-    const tired = `You are tired. You can work again ${when(readyAt)}.`;
+    const tired = `You are tired. You can work again ${relativeTime(readyAt)}.`;
     if (now < readyAt) return replyEphemeral(interaction, tired);
 
     const pay = randomInt(WORK.min, WORK.max);
@@ -85,7 +86,7 @@ const workCommand: SlashCommand = {
     return richReply(interaction, {
       user, icon: '💼', title: 'Shift Complete', headline: `💵 You earned ${money(pay)}`, color: COLORS.mint,
       body: JOBS[randomInt(0, JOBS.length - 1)]!(money(pay)),
-      stats: [['👑', 'Balance', money(balance)], ['⏳', 'Next Shift', when(now + WORK.cooldownMs)]],
+      stats: [['👑', 'Balance', money(balance)], ['⏳', 'Next Shift', relativeTime(now + WORK.cooldownMs)]],
     });
   },
 };
@@ -138,11 +139,11 @@ const robCommand: SlashCommand = {
 
     const now = Date.now();
     const mine = await getRobState(guildId, user.id);
-    const layingLow = `You are laying low. Try again ${when(mine.lastRob + ROB.cooldownMs)}.`;
+    const layingLow = `You are laying low. Try again ${relativeTime(mine.lastRob + ROB.cooldownMs)}.`;
     if (now < mine.lastRob + ROB.cooldownMs) return replyEphemeral(interaction, layingLow);
     const theirs = await getRobState(guildId, target.id);
     if (now < theirs.protectedUntil)
-      return replyEphemeral(interaction, `${target} was robbed recently and is protected until ${when(theirs.protectedUntil)}.`);
+      return replyEphemeral(interaction, `${target} was robbed recently and is protected until ${relativeTime(theirs.protectedUntil)}.`);
 
     const robber = await getAccount(guildId, user.id);
     const victim = await getAccount(guildId, target.id);
@@ -152,7 +153,7 @@ const robCommand: SlashCommand = {
       return replyEphemeral(interaction, `${target} does not have enough coins to be worth robbing.`);
 
     if (!await claimRobAttempt(guildId, user.id, mine.lastRob, now)) return replyEphemeral(interaction, layingLow);
-    const next = ['⏳', 'Next Attempt', when(now + ROB.cooldownMs)] as const;
+    const next = ['⏳', 'Next Attempt', relativeTime(now + ROB.cooldownMs)] as const;
 
     if (Math.random() < ROB.successChance) {
       const amount = Math.min(ROB.maxAmount, Math.max(1, Math.floor(victim.balance * between(ROB.stealShare))));

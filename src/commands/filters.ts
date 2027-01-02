@@ -3,13 +3,12 @@ import {
   type SlashCommandBooleanOption, type SlashCommandStringOption,
 } from 'discord.js';
 import { SEVERITIES, type Severity } from '../database/automod.ts';
-import {
-  allowDomain, getFilterSettings, removeDomain, updateFilterSettings,
-} from '../database/filters.ts';
+import { allowDomain, getFilterSettings, removeDomain, updateFilterSettings } from '../database/filters.ts';
 import { findCase } from '../database/records.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
-import { discordTimestamp } from '../utils/helpers.ts';
 import { replyEphemeral, respond } from '../utils/replies.ts';
+import { routeSubcommands } from '../utils/subcommands.ts';
+import { timestamp } from '../utils/time.ts';
 
 const DOMAIN_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 
@@ -27,7 +26,7 @@ const optionalAction = (interaction: SlashInteraction) =>
 
 const onOff = (enabled: boolean) => (enabled ? 'On' : 'Off');
 
-const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => Promise<unknown>> = {
+const runSubcommand = routeSubcommands({
   async spam(interaction) {
     await updateFilterSettings(interaction.guildId, {
       spamEnabled: interaction.options.getBoolean('enabled', true),
@@ -78,7 +77,7 @@ const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => Promise<unk
       'Message Log': settings.messageLog ? `<#${settings.messageLog}>` : 'Off',
     });
   },
-};
+});
 
 const filter: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -97,7 +96,7 @@ const filter: SlashCommand = {
       .addChannelOption(option => option.setName('channel').setDescription('Log channel').addChannelTypes(ChannelType.GuildText)))
     .addSubcommand(sub => sub.setName('status').setDescription('Show the current filter settings')),
   category: 'Automod',
-  run: interaction => SUBCOMMANDS[interaction.options.getSubcommand()]?.(interaction),
+  run: runSubcommand,
 };
 
 const caseLookup: SlashCommand = {
@@ -112,7 +111,7 @@ const caseLookup: SlashCommand = {
     return respond(interaction, `Case #${record.id} • ${record.type}`, {
       User: `<@${record.userId}>`,
       Moderator: `<@${record.moderatorId}>`,
-      Date: discordTimestamp(record.createdAt.getTime(), 'f'),
+      Date: timestamp(record.createdAt.getTime(), 'f'),
       Reason: record.reason,
       Status: record.type === 'infraction' ? (record.active ? 'Active' : 'Pardoned') : undefined,
     });

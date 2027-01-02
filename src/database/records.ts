@@ -1,3 +1,4 @@
+import { DAY } from '../utils/time.ts';
 import { collection } from './connection.ts';
 import { nextId } from './counters.ts';
 
@@ -26,7 +27,7 @@ const activeInfractionFilter = (guildId: string, userId: string) => ({
   userId,
   type: INFRACTION,
   active: true,
-  createdAt: { $gt: new Date(Date.now() - STRIKE_EXPIRY_DAYS * 86_400_000) },
+  createdAt: { $gt: new Date(Date.now() - STRIKE_EXPIRY_DAYS * DAY) },
 });
 
 export async function addRecord(guildId: string, userId: string, type: string, reason: string, moderatorId: string): Promise<number> {

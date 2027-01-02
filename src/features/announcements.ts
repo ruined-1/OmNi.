@@ -1,25 +1,26 @@
 import {
   ActionRowBuilder, ChannelType, ModalBuilder, PermissionFlagsBits, SlashCommandBuilder, TextInputBuilder,
-  TextInputStyle, type Client, type Interaction, type ModalSubmitInteraction,
+  TextInputStyle, type Client, type ModalSubmitInteraction,
 } from 'discord.js';
 import {
   MAX_ANNOUNCEMENTS, addAnnouncement, advanceAnnouncement, countAnnouncements, deleteAnnouncement, dueAnnouncements,
   listAnnouncements, type Announcement,
 } from '../database/announcements.ts';
-import type { SlashCommand, SlashInteraction } from '../types.ts';
-import { ignore } from '../utils/helpers.ts';
+import type { ComponentHandler, SlashCommand } from '../types.ts';
 import { TEXT_DISPLAY_LIMIT, card, replyEphemeral, respond } from '../utils/replies.ts';
+import { routeSubcommands } from '../utils/subcommands.ts';
+import { HOUR, MINUTE, SECOND, relativeTime, repeatEvery, timestamp } from '../utils/time.ts';
 
-const MODAL_PREFIX = 'ann:new:';
-const MINUTE = 60_000;
-const HOUR = 3_600_000;
+const MODAL_SCOPE = 'ann';
+const NO_ROLE = '0';
+const CHECK_INTERVAL = 30 * SECOND;
 const PREVIEW_LENGTH = 120;
+const SUMMARY_LENGTH = 500;
 
-const stamp = (ms: number, style: 'f' | 'R') => `<t:${Math.floor(ms / 1000)}:${style}>`;
-
-function payload(a: Pick<Announcement, 'title' | 'body' | 'pingRole'>) {
-  const text = [a.pingRole ? `<@&${a.pingRole}>` : '', a.title ? `## ${a.title}` : '', a.body].filter(Boolean).join('\n\n');
-  return { ...card(text.slice(0, TEXT_DISPLAY_LIMIT)), allowedMentions: { roles: a.pingRole ? [a.pingRole] : [] } };
+function announcementPayload(announcement: Pick<Announcement, 'title' | 'body' | 'pingRole'>) {
+  const { title, body, pingRole } = announcement;
+  const text = [pingRole ? `<@&${pingRole}>` : '', title ? `## ${title}` : '', body].filter(Boolean).join('\n\n');
+  return { ...card(text.slice(0, TEXT_DISPLAY_LIMIT)), allowedMentions: { roles: pingRole ? [pingRole] : [] } };
 }
 
 function announcementModal(customId: string): ModalBuilder {
@@ -31,8 +32,8 @@ function announcementModal(customId: string): ModalBuilder {
     row('body', 'Message', TextInputStyle.Paragraph, 3500, true));
 }
 
-async function createAnnouncement(i: ModalSubmitInteraction<'cached'>) {
-  const [, , channelId = '', startMinutes = '0', repeatHours = '0', pingRole = '0'] = i.customId.split(':');
+async function createAnnouncement(i: ModalSubmitInteraction<'cached'>, [channelId = '', startMinutes = '0', repeatHours = '0', pingRole = NO_ROLE]: string[]) {
+  if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild)) return replyEphemeral(i, 'Server managers only.');
   const channel = await i.guild.channels.fetch(channelId).catch(() => null);
   if (!channel?.isSendable()) return replyEphemeral(i, 'I cannot post in that channel.');
   if (await countAnnouncements(i.guildId) >= MAX_ANNOUNCEMENTS)
@@ -44,71 +45,39 @@ async function createAnnouncement(i: ModalSubmitInteraction<'cached'>) {
 
   const nextAt = Date.now() + Number(startMinutes) * MINUTE;
   const repeatMs = Number(repeatHours) * HOUR;
-  const ping = pingRole === '0' ? null : pingRole;
-  const id = await addAnnouncement({
-    guildId: i.guildId, channelId, title, body, nextAt, repeatMs, pingRole: ping,
-  });
+  const ping = pingRole === NO_ROLE ? null : pingRole;
+  const id = await addAnnouncement({ guildId: i.guildId, channelId, title, body, nextAt, repeatMs, pingRole: ping });
   return respond(i, 'Announcement Scheduled', {
     ID: `#${id}`,
     Channel: channel,
-    'First Post': `${stamp(nextAt, 'f')} (${stamp(nextAt, 'R')})`,
+    'First Post': `${timestamp(nextAt, 'f')} (${relativeTime(nextAt)})`,
     Repeats: repeatMs ? `Every ${repeatHours} hour(s)` : 'Once',
     Ping: ping ? `<@&${ping}>` : 'None',
     'Scheduled By': i.user,
-  }, body.slice(0, 500));
+  }, body.slice(0, SUMMARY_LENGTH));
 }
 
-export async function handleAnnouncementInteraction(i: Interaction): Promise<boolean> {
-  if (!i.inCachedGuild() || !i.isModalSubmit() || !i.customId.startsWith(MODAL_PREFIX)) return false;
-  try {
-    if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild)) await replyEphemeral(i, 'Server managers only.');
-    else await createAnnouncement(i);
-  } catch (err) {
-    console.error(err);
-    if (!i.replied && !i.deferred) await replyEphemeral(i, 'Something went wrong. Check the console.').catch(ignore);
-  }
-  return true;
+export const announcementModalHandler: ComponentHandler = {
+  scope: MODAL_SCOPE,
+  modal: (interaction, [, ...settings]) => createAnnouncement(interaction, settings),
+};
+
+function followingPostAt({ nextAt, repeatMs }: Announcement): number | null {
+  if (repeatMs <= 0) return null;
+  const missed = Math.floor((Date.now() - nextAt) / repeatMs) + 1;
+  return nextAt + missed * repeatMs;
 }
 
 export function startAnnouncementTimer(client: Client<true>): void {
-  setInterval(async () => {
-    try {
-      for (const a of await dueAnnouncements()) {
-        // Reschedule first so a slow send can never post twice. Missed repeats are skipped, not replayed.
-        const missed = a.repeatMs > 0 ? Math.floor((Date.now() - a.nextAt) / a.repeatMs) + 1 : 0;
-        if (!await advanceAnnouncement(a, missed ? a.nextAt + missed * a.repeatMs : null)) continue;
-        const channel = await client.channels.fetch(a.channelId).catch(() => null);
-        if (channel?.isSendable()) await channel.send(payload(a)).catch(console.error);
-      }
-    } catch (err) {
-      console.error(err);
+  repeatEvery(CHECK_INTERVAL, async () => {
+    for (const announcement of await dueAnnouncements()) {
+      // Reschedule first so a slow send can never post twice. Missed repeats are skipped, not replayed.
+      if (!await advanceAnnouncement(announcement, followingPostAt(announcement))) continue;
+      const channel = await client.channels.fetch(announcement.channelId).catch(() => null);
+      if (channel?.isSendable()) await channel.send(announcementPayload(announcement)).catch(console.error);
     }
-  }, 30_000).unref();
+  });
 }
-
-const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => Promise<unknown>> = {
-  async create(interaction) {
-    const { options } = interaction;
-    const channel = options.getChannel('channel', true);
-    const start = options.getInteger('in_minutes', true);
-    const repeat = options.getInteger('repeat_hours') ?? 0;
-    const ping = options.getRole('ping')?.id ?? '0';
-    return interaction.showModal(announcementModal(`${MODAL_PREFIX}${channel.id}:${start}:${repeat}:${ping}`));
-  },
-  async list(interaction) {
-    const items = await listAnnouncements(interaction.guildId);
-    const lines = items.map(a => {
-      const repeats = a.repeatMs ? `every ${a.repeatMs / HOUR}h` : 'once';
-      return `- **#${a.id}** <#${a.channelId}> • next ${stamp(a.nextAt, 'R')} • ${repeats}\n  ${(a.title || a.body).slice(0, PREVIEW_LENGTH)}`;
-    });
-    return respond(interaction, `Announcements (${items.length})`, {}, lines.join('\n') || 'No scheduled announcements.');
-  },
-  async delete(interaction) {
-    const id = interaction.options.getInteger('id', true);
-    if (!await deleteAnnouncement(interaction.guildId, id)) return replyEphemeral(interaction, 'No announcement with that ID.');
-    return respond(interaction, 'Announcement Deleted', { ID: `#${id}`, 'Deleted By': interaction.user });
-  },
-};
 
 const announce: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -126,7 +95,31 @@ const announce: SlashCommand = {
     .addSubcommand(sub => sub.setName('delete').setDescription('Delete an announcement')
       .addIntegerOption(option => option.setName('id').setDescription('Announcement ID').setRequired(true).setMinValue(1))),
   category: 'Announcements',
-  run: interaction => SUBCOMMANDS[interaction.options.getSubcommand()]?.(interaction),
+  run: routeSubcommands({
+    async create(interaction) {
+      const { options } = interaction;
+      const settings = [
+        options.getChannel('channel', true).id,
+        options.getInteger('in_minutes', true),
+        options.getInteger('repeat_hours') ?? 0,
+        options.getRole('ping')?.id ?? NO_ROLE,
+      ];
+      return interaction.showModal(announcementModal([MODAL_SCOPE, 'new', ...settings].join(':')));
+    },
+    async list(interaction) {
+      const announcements = await listAnnouncements(interaction.guildId);
+      const lines = announcements.map(({ id, channelId, nextAt, repeatMs, title, body }) => {
+        const repeats = repeatMs ? `every ${repeatMs / HOUR}h` : 'once';
+        return `- **#${id}** <#${channelId}> • next ${relativeTime(nextAt)} • ${repeats}\n  ${(title || body).slice(0, PREVIEW_LENGTH)}`;
+      });
+      return respond(interaction, `Announcements (${announcements.length})`, {}, lines.join('\n') || 'No scheduled announcements.');
+    },
+    async delete(interaction) {
+      const id = interaction.options.getInteger('id', true);
+      if (!await deleteAnnouncement(interaction.guildId, id)) return replyEphemeral(interaction, 'No announcement with that ID.');
+      return respond(interaction, 'Announcement Deleted', { ID: `#${id}`, 'Deleted By': interaction.user });
+    },
+  }),
 };
 
 export const announcementCommands = [announce];

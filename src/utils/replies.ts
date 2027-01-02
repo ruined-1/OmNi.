@@ -1,5 +1,6 @@
 import { ContainerBuilder, MessageFlags, TextDisplayBuilder, type MessageMentionOptions } from 'discord.js';
 import type { ReplyPayload, Replyable } from '../types.ts';
+import { timestamp } from './time.ts';
 
 export const MESSAGE_LIMIT = 2000;
 export const TEXT_DISPLAY_LIMIT = 4000;
@@ -22,7 +23,7 @@ export function infoCard(title: string, fields: Record<string, unknown> = {}, bo
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([label, value]) => `* **${label}:** ${value}`);
   const text = [`## ${title}`, '', ...rows, ...(body ? ['', body] : [])].join('\n');
-  const stamp = `\n\n-# <t:${Math.floor(Date.now() / 1000)}:f>`;
+  const stamp = `\n\n-# ${timestamp(Date.now(), 'f')}`;
   return card(text.slice(0, TEXT_DISPLAY_LIMIT - stamp.length) + stamp);
 }
 

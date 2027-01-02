@@ -1,6 +1,6 @@
 import { MessageFlags, type GuildMember, type Message, type User } from 'discord.js';
 import type { CommandContext, ReplyPayload, TesterCommand } from '../types.ts';
-import { ignore } from '../utils/helpers.ts';
+import { authorMember, ignore } from '../utils/helpers.ts';
 import { NO_MENTIONS } from '../utils/replies.ts';
 import { commandUsages } from '../utils/usage.ts';
 import { runCommand } from '../commands/index.ts';
@@ -32,7 +32,7 @@ interface Arguments {
   id?: number;
 }
 
-async function parseArguments(message: Message, name: string, { takesUser }: Subcommand, input: string): Promise<Arguments | null> {
+async function parseArguments(message: Message<true>, name: string, { takesUser }: Subcommand, input: string): Promise<Arguments | null> {
   const args: Arguments = {};
   let rest = input;
 
@@ -91,8 +91,7 @@ function messageContext(message: Message<true>, member: GuildMember, args: Argum
   };
 }
 
-export async function handleTesterPrefix(message: Message): Promise<boolean> {
-  if (message.author.bot || !message.inGuild()) return false;
+export async function handleTesterPrefix(message: Message<true>): Promise<boolean> {
   const match = message.content.match(PREFIX_PATTERN);
   const name = match?.[1]?.toLowerCase();
   const subcommand = name && SUBCOMMANDS[name];
@@ -104,7 +103,8 @@ export async function handleTesterPrefix(message: Message): Promise<boolean> {
     return true;
   }
 
-  const member = message.member ?? await message.guild.members.fetch(message.author.id);
+  const member = await authorMember(message);
+  if (!member) return false;
   await runCommand(subcommand.command, messageContext(message, member, args));
   return true;
 }

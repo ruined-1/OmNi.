@@ -4,6 +4,7 @@ import {
 } from 'discord.js';
 import type { Replyable } from '../types.ts';
 import { NO_MENTIONS } from './replies.ts';
+import { timestamp } from './time.ts';
 
 export const USE_ACCENT = true;
 
@@ -46,7 +47,7 @@ export function richContainer(card: RichCard): ContainerBuilder {
     .map(([emoji, label, value]) => `${emoji} **${label}** › ${value}`);
   if (rows.length) container.addSeparatorComponents(divider()).addTextDisplayComponents(text(rows.join('\n')));
 
-  return container.addTextDisplayComponents(text(`-# <t:${Math.floor(Date.now() / 1000)}:f>`));
+  return container.addTextDisplayComponents(text(`-# ${timestamp(Date.now(), 'f')}`));
 }
 
 export function richCard(card: RichCard) {

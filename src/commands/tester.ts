@@ -1,12 +1,13 @@
 import { MessageFlags, SlashCommandBuilder, type SlashCommandStringOption } from 'discord.js';
 import { getGuildConfig } from '../database/config.ts';
+import { sessionsAttended } from '../database/programs.ts';
 import { activeInfractions, addRecord, countActiveInfractions, pardonInfraction } from '../database/records.ts';
 import { addTester, findTester, listTesters, removeTester } from '../database/testers.ts';
 import type { CommandContext, TesterCommand } from '../types.ts';
-import { discordTimestamp, ignore } from '../utils/helpers.ts';
+import { ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
-import { MESSAGE_LIMIT, NO_MENTIONS, card, replyEphemeral, respond } from '../utils/replies.ts';
-import { sessionsAttended } from '../database/programs.ts';
+import { NO_MENTIONS, card, replyEphemeral, respond } from '../utils/replies.ts';
+import { timestamp } from '../utils/time.ts';
 
 export const STRIKE_LIMIT = 3;
 export const MAX_REASON_LENGTH = 500;
@@ -93,7 +94,7 @@ export const testerInfo = {
     if (!tester) return replyEphemeral(ctx, 'Not registered.');
 
     const infractions = await activeInfractions(ctx.guildId, user.id);
-    const joined = tester.joinedAt ? discordTimestamp(tester.joinedAt.getTime(), 'D') : 'unknown';
+    const joined = tester.joinedAt ? timestamp(tester.joinedAt.getTime(), 'D') : 'unknown';
     return respond(ctx, 'Tester Info', {
       Tester: user,
       Joined: joined,
@@ -137,7 +138,7 @@ export const testerInfract = {
     const details = [
       `## Tester Infracted • ${user}`,
       '',
-      `* **Date of Infraction:** ${discordTimestamp(Date.now(), 'f')}`,
+      `* **Date of Infraction:** ${timestamp(Date.now(), 'f')}`,
       '* **Strike Added:** +1',
       `* **Reason of Infraction**: ${reason}`,
       `* **Strikes Total:** ${strikes}/${STRIKE_LIMIT}`,

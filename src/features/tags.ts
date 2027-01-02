@@ -4,11 +4,11 @@ import {
 } from 'discord.js';
 import { getGuildConfig } from '../database/config.ts';
 import { resolveTag, saveTag, type TagData } from '../database/tags.ts';
-import type { CommandCategory } from '../types.ts';
+import type { CommandCategory, ComponentHandler } from '../types.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
 import { replyEphemeral, respond } from '../utils/replies.ts';
 
-const MODAL_PREFIX = 'tag:';
+const MODAL_SCOPE = 'tag';
 const MODAL_TITLE_LIMIT = 45;
 const DEFAULT_COLOR = '#5865F2';
 const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -28,7 +28,12 @@ export const tagTrigger = {
 };
 
 export const normalizeKeyword = (keyword: string) => keyword.trim().toLowerCase();
-export const isTagModal = (customId: string) => customId.startsWith(MODAL_PREFIX);
+
+export async function readKeyword(message: Message<true>): Promise<{ prefix: string; keyword: string } | null> {
+  const { prefix } = await getGuildConfig(message.guildId);
+  if (!message.content.startsWith(prefix)) return null;
+  return { prefix, keyword: normalizeKeyword(message.content.slice(prefix.length)) };
+}
 
 export function buildTagModal(keyword: string, existing?: TagData): ModalBuilder {
   const rows = FIELDS.map(field => {
@@ -43,7 +48,7 @@ export function buildTagModal(keyword: string, existing?: TagData): ModalBuilder
     return new ActionRowBuilder<TextInputBuilder>().addComponents(input);
   });
   return new ModalBuilder()
-    .setCustomId(`${MODAL_PREFIX}${keyword}`)
+    .setCustomId(`${MODAL_SCOPE}:${keyword}`)
     .setTitle(`Embed: ${keyword}`.slice(0, MODAL_TITLE_LIMIT))
     .addComponents(rows);
 }
@@ -63,10 +68,9 @@ function buildEmbed(tag: TagData): EmbedBuilder {
   return embed;
 }
 
-export async function handleTagModal(interaction: ModalSubmitInteraction<'cached'>): Promise<unknown> {
+async function saveTagFromModal(interaction: ModalSubmitInteraction<'cached'>, keyword: string): Promise<unknown> {
   if (!await hasAccess(interaction, 'helper')) return denyAccess(interaction, 'helper');
 
-  const keyword = interaction.customId.slice(MODAL_PREFIX.length);
   const tag = Object.fromEntries(
     FIELDS.map(field => [field.id, interaction.fields.getTextInputValue(field.id).trim()]),
   ) as unknown as TagData;
@@ -81,13 +85,15 @@ export async function handleTagModal(interaction: ModalSubmitInteraction<'cached
   });
 }
 
-export async function handleTagTrigger(message: Message): Promise<void> {
-  if (message.author.bot || !message.inGuild()) return;
-  const { prefix } = await getGuildConfig(message.guildId);
-  if (!message.content.startsWith(prefix)) return;
+export const tagModalHandler: ComponentHandler = {
+  scope: MODAL_SCOPE,
+  modal: (interaction, [keyword = '']) => saveTagFromModal(interaction, keyword),
+};
 
-  const tag = await resolveTag(message.guildId, normalizeKeyword(message.content.slice(prefix.length)));
-  if (!tag) return;
+export async function handleTagTrigger(message: Message<true>): Promise<boolean> {
+  const trigger = await readKeyword(message);
+  const tag = trigger && await resolveTag(message.guildId, trigger.keyword);
+  if (!tag) return false;
 
   const buttons = (tag.buttons ?? []).map(button =>
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(button.label).setURL(button.url));
@@ -95,4 +101,5 @@ export async function handleTagTrigger(message: Message): Promise<void> {
     embeds: [buildEmbed(tag.embed)],
     components: buttons.length ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [],
   });
+  return true;
 }

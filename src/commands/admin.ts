@@ -1,31 +1,42 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder, SlashCommandBuilder, TextInputBuilder,
-  TextInputStyle, UserSelectMenuBuilder, type Interaction, type RepliableInteraction,
+  TextInputStyle, UserSelectMenuBuilder,
+  type RepliableInteraction, type SlashCommandIntegerOption, type SlashCommandUserOption,
 } from 'discord.js';
-import {
-  adjustBalance, clearCooldowns, clearRig, economyStats, getRig, listRigs, logAdmin, recentAdminLogs, setBalance,
-  setRig, type RigMode,
-} from '../database/admin.ts';
-import { getAccount } from '../database/economy.ts';
-import type { SlashCommand, SlashInteraction } from '../types.ts';
-import { money, when } from '../utils/economy.ts';
+import { clearRig, getRig, listRigs, logAdmin, recentAdminLogs, setRig, type RigMode } from '../database/admin.ts';
+import { adjustBalance, clearCooldowns, economyStats, getAccount, setBalance } from '../database/economy.ts';
+import type { ComponentHandler, SlashCommand, SlashInteraction } from '../types.ts';
+import { money } from '../utils/economy.ts';
 import { isOwner } from '../utils/owners.ts';
 import { NO_MENTIONS, replyEphemeral } from '../utils/replies.ts';
 import { COLORS, richCard, richContainer } from '../utils/style.ts';
+import { routeSubcommands } from '../utils/subcommands.ts';
+import { relativeTime } from '../utils/time.ts';
 
+const PANEL_SCOPE = 'adm';
 const MAX_AMOUNT = 1_000_000_000_000;
 const DEFAULT_ROUNDS = 10;
 const MAX_ROUNDS = 100;
 const PRIVATE = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
+const OWNERS_ONLY = 'Owners only.';
+const NO_BOT_ACCOUNTS = 'Bots do not have accounts.';
 
 type MoneyAction = 'give' | 'take' | 'set';
-const selected = new Map<string, string>();
-const slot = (guildId: string, adminId: string) => `${guildId}:${adminId}`;
+type RigAction = 'rigwin' | 'riglose';
 
-// Actions
+const MONEY_TITLES: Record<MoneyAction, string> = { give: 'Give coins', take: 'Take coins', set: 'Set balance' };
+const isMoneyAction = (action: string): action is MoneyAction => Object.hasOwn(MONEY_TITLES, action);
+const isRigAction = (action: string): action is RigAction => action === 'rigwin' || action === 'riglose';
+const rigModeOf = (action: RigAction): RigMode => (action === 'rigwin' ? 'win' : 'lose');
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+const selectedTargets = new Map<string, string>();
+const selectionKey = (guildId: string, adminId: string) => `${guildId}:${adminId}`;
+
 async function changeMoney(guildId: string, adminId: string, action: MoneyAction, targetId: string, amount: number): Promise<string> {
   const before = (await getAccount(guildId, targetId)).balance;
-  const after = action === 'set' ? await setBalance(guildId, targetId, amount)
+  const after = action === 'set'
+    ? await setBalance(guildId, targetId, amount)
     : await adjustBalance(guildId, targetId, action === 'give' ? amount : -amount);
   await logAdmin(guildId, adminId, action, targetId, `${before} -> ${after}`);
   return `<@${targetId}>: ${money(before)} ➜ ${money(after)}`;
@@ -34,13 +45,14 @@ async function changeMoney(guildId: string, adminId: string, action: MoneyAction
 async function rig(guildId: string, adminId: string, targetId: string, mode: RigMode, rounds: number): Promise<string> {
   await setRig(guildId, targetId, mode, rounds);
   await logAdmin(guildId, adminId, 'rig', targetId, `${mode} x${rounds}`);
-  return `<@${targetId}> will **${mode}** their next ${rounds} gambling round${rounds === 1 ? '' : 's'}.`;
+  return `<@${targetId}> will **${mode}** their next ${plural(rounds, 'gambling round')}.`;
 }
 
 async function unrig(guildId: string, adminId: string, targetId: string): Promise<string> {
-  const had = await clearRig(guildId, targetId);
-  if (had) await logAdmin(guildId, adminId, 'unrig', targetId, null);
-  return had ? `Cleared the rig on <@${targetId}>.` : `<@${targetId}> had no rig.`;
+  const hadRig = await clearRig(guildId, targetId);
+  if (!hadRig) return `<@${targetId}> had no rig.`;
+  await logAdmin(guildId, adminId, 'unrig', targetId, null);
+  return `Cleared the rig on <@${targetId}>.`;
 }
 
 async function resetCooldowns(guildId: string, adminId: string, targetId: string): Promise<string> {
@@ -49,37 +61,38 @@ async function resetCooldowns(guildId: string, adminId: string, targetId: string
   return `Reset daily, work and rob cooldowns for <@${targetId}>.`;
 }
 
-const parseAmount = (text: string, min: number): number | null => {
+function parseAmount(text: string, min: number): number | null {
   const value = Number(text.trim().replaceAll(',', ''));
   return Number.isSafeInteger(value) && value >= min && value <= MAX_AMOUNT ? value : null;
-};
+}
 
-// Panel
-async function panelView(guildId: string, adminId: string, notice?: string) {
-  const targetId = selected.get(slot(guildId, adminId));
-  const { accounts, total } = await economyStats(guildId);
-  const targetRig = targetId ? await getRig(guildId, targetId) : null;
-  const targetBalance = targetId ? (await getAccount(guildId, targetId)).balance : 0;
-  const activeRigs = (await listRigs(guildId)).length;
-  const body = [
-    targetId
-      ? [`🎯 **Target** › <@${targetId}>`,
-        `💰 **Balance** › ${money(targetBalance)}`,
-        `🎭 **Rig** › ${targetRig ? `${targetRig.mode} (${targetRig.rounds} left)` : 'none'}`].join('\n')
-      : 'Pick a member below to get started.',
-    ...(notice ? ['', `📝 ${notice}`] : []),
+async function targetSummary(guildId: string, targetId: string | undefined): Promise<string> {
+  if (!targetId) return 'Pick a member below to get started.';
+  const [{ balance }, targetRig] = await Promise.all([getAccount(guildId, targetId), getRig(guildId, targetId)]);
+  return [
+    `🎯 **Target** › <@${targetId}>`,
+    `💰 **Balance** › ${money(balance)}`,
+    `🎭 **Rig** › ${targetRig ? `${targetRig.mode} (${targetRig.rounds} left)` : 'none'}`,
   ].join('\n');
+}
+
+async function panelView(guildId: string, adminId: string, notice?: string) {
+  const targetId = selectedTargets.get(selectionKey(guildId, adminId));
+  const [{ accounts, total }, rigs, summary] = await Promise.all([
+    economyStats(guildId), listRigs(guildId), targetSummary(guildId, targetId),
+  ]);
 
   const container = richContainer({
-    icon: '🛠️', title: 'Admin Panel', headline: 'Owner controls', color: COLORS.purple, body,
-    stats: [['👥', 'Accounts', accounts], ['💰', 'In Circulation', money(total)], ['🎭', 'Active Rigs', activeRigs]],
+    icon: '🛠️', title: 'Admin Panel', headline: 'Owner controls', color: COLORS.purple,
+    body: [summary, ...(notice ? ['', `📝 ${notice}`] : [])].join('\n'),
+    stats: [['👥', 'Accounts', accounts], ['💰', 'In Circulation', money(total)], ['🎭', 'Active Rigs', rigs.length]],
   });
 
-  const menu = new UserSelectMenuBuilder().setCustomId('adm:target').setPlaceholder('Select a member…')
+  const menu = new UserSelectMenuBuilder().setCustomId(`${PANEL_SCOPE}:target`).setPlaceholder('Select a member…')
     .setMinValues(1).setMaxValues(1);
   if (targetId) menu.setDefaultUsers(targetId);
   const button = (id: string, label: string, style: ButtonStyle, needsTarget = true) =>
-    new ButtonBuilder().setCustomId(`adm:${id}`).setLabel(label).setStyle(style).setDisabled(needsTarget && !targetId);
+    new ButtonBuilder().setCustomId(`${PANEL_SCOPE}:${id}`).setLabel(label).setStyle(style).setDisabled(needsTarget && !targetId);
 
   container
     .addActionRowComponents(new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(menu))
@@ -93,108 +106,103 @@ async function panelView(guildId: string, adminId: string, notice?: string) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: NO_MENTIONS };
 }
 
-function inputModal(customId: string, title: string, label: string, placeholder: string, required: boolean) {
-  return new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(
-    new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('value').setLabel(label)
-      .setStyle(TextInputStyle.Short).setMaxLength(15).setRequired(required).setPlaceholder(placeholder)));
+function inputModal(action: string, targetId: string, title: string, label: string, placeholder: string, required: boolean) {
+  const input = new TextInputBuilder().setCustomId('value').setLabel(label)
+    .setStyle(TextInputStyle.Short).setMaxLength(15).setRequired(required).setPlaceholder(placeholder);
+  return new ModalBuilder().setCustomId(`${PANEL_SCOPE}:m:${action}:${targetId}`).setTitle(title)
+    .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
 }
 
-const MONEY_TITLES: Record<MoneyAction, string> = { give: 'Give coins', take: 'Take coins', set: 'Set balance' };
+function ownerOnly<Interaction extends RepliableInteraction>(
+  handle: (interaction: Interaction, args: string[]) => Promise<unknown>,
+) {
+  return (interaction: Interaction, args: string[]) =>
+    isOwner(interaction.user.id) ? handle(interaction, args) : replyEphemeral(interaction, OWNERS_ONLY);
+}
 
-export async function handleAdminInteraction(i: Interaction): Promise<boolean> {
-  if (!i.inCachedGuild()) return false;
-  if (!(i.isButton() || i.isUserSelectMenu() || i.isModalSubmit()) || !i.customId.startsWith('adm:')) return false;
-  if (!isOwner(i.user.id)) {
-    await replyEphemeral(i, 'Owners only.');
-    return true;
+async function applyModalInput(guildId: string, adminId: string, action: string, targetId: string, input: string): Promise<string> {
+  if (isRigAction(action)) {
+    const rounds = input.trim() ? parseAmount(input, 1) : DEFAULT_ROUNDS;
+    if (rounds === null || rounds > MAX_ROUNDS) return `Rounds must be 1-${MAX_ROUNDS}.`;
+    return rig(guildId, adminId, targetId, rigModeOf(action), rounds);
   }
+  const amount = parseAmount(input, action === 'set' ? 0 : 1);
+  if (amount === null || !isMoneyAction(action)) return 'Enter a whole number.';
+  return changeMoney(guildId, adminId, action, targetId, amount);
+}
 
-  try {
-    const { guildId } = i;
-    const adminId = i.user.id;
-    const parts = i.customId.split(':');
-    const kind = parts[1] ?? '';
-
-    if (i.isUserSelectMenu()) {
-      const user = i.users.first();
-      if (user && !user.bot) selected.set(slot(guildId, adminId), user.id);
-      await i.update(await panelView(guildId, adminId, user?.bot ? 'Bots do not have accounts.' : undefined));
-      return true;
-    }
-
-    if (i.isModalSubmit()) {
-      const [action = '', targetId = ''] = parts.slice(2);
-      const text = i.fields.getTextInputValue('value');
-      let notice: string;
-      if (action === 'rigwin' || action === 'riglose') {
-        const rounds = text.trim() ? parseAmount(text, 1) : DEFAULT_ROUNDS;
-        notice = rounds === null || rounds > MAX_ROUNDS ? `Rounds must be 1-${MAX_ROUNDS}.`
-          : await rig(guildId, adminId, targetId, action === 'rigwin' ? 'win' : 'lose', rounds);
-      } else {
-        const amount = parseAmount(text, action === 'set' ? 0 : 1);
-        notice = amount === null ? 'Enter a whole number.' : await changeMoney(guildId, adminId, action as MoneyAction, targetId, amount);
-      }
-      const view = await panelView(guildId, adminId, notice);
-      await (i.isFromMessage() ? i.update(view) : i.reply({ ...view, flags: PRIVATE }));
-      return true;
-    }
-
-    const target = selected.get(slot(guildId, adminId));
-    if (kind === 'refresh' || !target) {
-      await i.update(await panelView(guildId, adminId, target || kind === 'refresh' ? undefined : 'Pick a member first.'));
-    } else if (kind === 'give' || kind === 'take' || kind === 'set') {
-      await i.showModal(inputModal(`adm:m:${kind}:${target}`, MONEY_TITLES[kind], 'Amount', 'e.g. 5000', true));
-    } else if (kind === 'rigwin' || kind === 'riglose') {
-      await i.showModal(inputModal(`adm:m:${kind}:${target}`, `Rig: ${kind === 'rigwin' ? 'Win' : 'Lose'}`,
+export const adminPanelHandler: ComponentHandler = {
+  scope: PANEL_SCOPE,
+  userSelect: ownerOnly(async interaction => {
+    const user = interaction.users.first();
+    if (user && !user.bot) selectedTargets.set(selectionKey(interaction.guildId, interaction.user.id), user.id);
+    return interaction.update(await panelView(interaction.guildId, interaction.user.id, user?.bot ? NO_BOT_ACCOUNTS : undefined));
+  }),
+  modal: ownerOnly(async (interaction, [, action = '', targetId = '']) => {
+    const { guildId, user } = interaction;
+    const notice = await applyModalInput(guildId, user.id, action, targetId, interaction.fields.getTextInputValue('value'));
+    const view = await panelView(guildId, user.id, notice);
+    return interaction.isFromMessage() ? interaction.update(view) : interaction.reply({ ...view, flags: PRIVATE });
+  }),
+  button: ownerOnly(async (interaction, [action = '']) => {
+    const { guildId, user } = interaction;
+    const targetId = selectedTargets.get(selectionKey(guildId, user.id));
+    if (action === 'refresh' || !targetId)
+      return interaction.update(await panelView(guildId, user.id, targetId || action === 'refresh' ? undefined : 'Pick a member first.'));
+    if (isMoneyAction(action))
+      return interaction.showModal(inputModal(action, targetId, MONEY_TITLES[action], 'Amount', 'e.g. 5000', true));
+    if (isRigAction(action)) {
+      return interaction.showModal(inputModal(action, targetId, `Rig: ${action === 'rigwin' ? 'Win' : 'Lose'}`,
         `Rounds (1-${MAX_ROUNDS}, default ${DEFAULT_ROUNDS})`, String(DEFAULT_ROUNDS), false));
-    } else {
-      const notice = kind === 'unrig' ? await unrig(guildId, adminId, target) : await resetCooldowns(guildId, adminId, target);
-      await i.update(await panelView(guildId, adminId, notice));
     }
-  } catch (err) {
-    console.error(err);
-  }
-  return true;
-}
-
-// Slash commands
-const done = (i: RepliableInteraction, title: string, body: string) =>
-  i.reply({ ...richCard({ icon: '🛠️', title, body, color: COLORS.purple }), flags: PRIVATE });
-
-const moneyCommand = (action: MoneyAction) => async (i: SlashInteraction) => {
-  const target = i.options.getUser('user', true);
-  if (target.bot) return replyEphemeral(i, 'Bots do not have accounts.');
-  return done(i, MONEY_TITLES[action], await changeMoney(i.guildId, i.user.id, action, target.id, i.options.getInteger('amount', true)));
+    const notice = action === 'unrig' ? await unrig(guildId, user.id, targetId) : await resetCooldowns(guildId, user.id, targetId);
+    return interaction.update(await panelView(guildId, user.id, notice));
+  }),
 };
 
-const SUBCOMMANDS: Record<string, (i: SlashInteraction) => Promise<unknown>> = {
-  panel: async i => i.reply({ ...await panelView(i.guildId, i.user.id), flags: PRIVATE }),
+const done = (interaction: RepliableInteraction, title: string, body: string) =>
+  interaction.reply({ ...richCard({ icon: '🛠️', title, body, color: COLORS.purple }), flags: PRIVATE });
+
+const targetOf = (interaction: SlashInteraction) => interaction.options.getUser('user', true);
+
+const moneyCommand = (action: MoneyAction) => async (interaction: SlashInteraction) => {
+  const target = targetOf(interaction);
+  if (target.bot) return replyEphemeral(interaction, NO_BOT_ACCOUNTS);
+  const amount = interaction.options.getInteger('amount', true);
+  return done(interaction, MONEY_TITLES[action], await changeMoney(interaction.guildId, interaction.user.id, action, target.id, amount));
+};
+
+const userOption = (option: SlashCommandUserOption) => option.setName('user').setDescription('Target member').setRequired(true);
+const amountOption = (option: SlashCommandIntegerOption) =>
+  option.setName('amount').setDescription('Amount').setRequired(true).setMinValue(0).setMaxValue(MAX_AMOUNT);
+
+const runSubcommand = routeSubcommands({
+  panel: async interaction => interaction.reply({ ...await panelView(interaction.guildId, interaction.user.id), flags: PRIVATE }),
   give: moneyCommand('give'),
   take: moneyCommand('take'),
   set: moneyCommand('set'),
-  async rig(i) {
-    const target = i.options.getUser('user', true);
-    if (target.bot) return replyEphemeral(i, 'Bots do not have accounts.');
-    const rounds = i.options.getInteger('rounds') ?? DEFAULT_ROUNDS;
-    return done(i, 'Rig Set', await rig(i.guildId, i.user.id, target.id, i.options.getString('mode', true) as RigMode, rounds));
+  async rig(interaction) {
+    const target = targetOf(interaction);
+    if (target.bot) return replyEphemeral(interaction, NO_BOT_ACCOUNTS);
+    const mode = interaction.options.getString('mode', true) as RigMode;
+    const rounds = interaction.options.getInteger('rounds') ?? DEFAULT_ROUNDS;
+    return done(interaction, 'Rig Set', await rig(interaction.guildId, interaction.user.id, target.id, mode, rounds));
   },
-  unrig: async i => done(i, 'Rig Cleared', await unrig(i.guildId, i.user.id, i.options.getUser('user', true).id)),
-  cooldowns: async i => done(i, 'Cooldowns Reset', await resetCooldowns(i.guildId, i.user.id, i.options.getUser('user', true).id)),
-  async rigs(i) {
-    const lines = (await listRigs(i.guildId)).map(r => `<@${r.userId}> › **${r.mode}** • ${r.rounds} round${r.rounds === 1 ? '' : 's'} left`);
-    return done(i, 'Active Rigs', lines.join('\n') || 'No active rigs.');
+  unrig: async interaction =>
+    done(interaction, 'Rig Cleared', await unrig(interaction.guildId, interaction.user.id, targetOf(interaction).id)),
+  cooldowns: async interaction =>
+    done(interaction, 'Cooldowns Reset', await resetCooldowns(interaction.guildId, interaction.user.id, targetOf(interaction).id)),
+  async rigs(interaction) {
+    const lines = (await listRigs(interaction.guildId))
+      .map(({ userId, mode, rounds }) => `<@${userId}> › **${mode}** • ${plural(rounds, 'round')} left`);
+    return done(interaction, 'Active Rigs', lines.join('\n') || 'No active rigs.');
   },
-  async audit(i) {
-    const lines = (await recentAdminLogs(i.guildId)).map(l =>
-      `\`#${l.id}\` ${when(l.createdAt.getTime())} <@${l.adminId}> **${l.action}**${l.targetId ? ` ➜ <@${l.targetId}>` : ''}${l.detail ? ` • ${l.detail}` : ''}`);
-    return done(i, 'Admin Audit Log', lines.join('\n') || 'Nothing logged yet.');
+  async audit(interaction) {
+    const lines = (await recentAdminLogs(interaction.guildId)).map(({ id, createdAt, adminId, action, targetId, detail }) =>
+      `\`#${id}\` ${relativeTime(createdAt.getTime())} <@${adminId}> **${action}**${targetId ? ` ➜ <@${targetId}>` : ''}${detail ? ` • ${detail}` : ''}`);
+    return done(interaction, 'Admin Audit Log', lines.join('\n') || 'Nothing logged yet.');
   },
-};
-
-const userOption = (option: import('discord.js').SlashCommandUserOption) =>
-  option.setName('user').setDescription('Target member').setRequired(true);
-const amountOption = (option: import('discord.js').SlashCommandIntegerOption) =>
-  option.setName('amount').setDescription('Amount').setRequired(true).setMinValue(0).setMaxValue(MAX_AMOUNT);
+});
 
 const admin: SlashCommand = {
   data: new SlashCommandBuilder().setName('admin').setDescription('Owner tools')
@@ -215,10 +223,7 @@ const admin: SlashCommand = {
     .addSubcommand(sub => sub.setName('audit').setDescription('Recent admin actions')),
   category: 'Admin',
   hidden: true,
-  run(interaction) {
-    if (!isOwner(interaction.user.id)) return replyEphemeral(interaction, 'Owners only.');
-    return SUBCOMMANDS[interaction.options.getSubcommand()]?.(interaction);
-  },
+  run: interaction => (isOwner(interaction.user.id) ? runSubcommand(interaction) : replyEphemeral(interaction, OWNERS_ONLY)),
 };
 
 export const adminCommands = [admin];

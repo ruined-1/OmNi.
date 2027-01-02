@@ -1,26 +1,67 @@
-import type { Client, Interaction, Message, PartialMessage, RepliableInteraction } from 'discord.js';
+import type {
+  AutocompleteInteraction, Client, Interaction, Message, MessageComponentInteraction, ModalSubmitInteraction,
+  PartialMessage, RepliableInteraction,
+} from 'discord.js';
+import { adminPanelHandler } from '../commands/admin.ts';
+import { blackjackButtons } from '../commands/gambling/blackjack.ts';
 import { commands, commandsByName, runCommand } from '../commands/index.ts';
 import { env } from '../env.ts';
+import { announcementModalHandler } from '../features/announcements.ts';
 import { checkMessage } from '../features/automod.ts';
-import { handleHelpInteraction, handleHelpTrigger } from '../features/help.ts';
-import { handleTagModal, handleTagTrigger, isTagModal } from '../features/tags.ts';
+import { checkFilters } from '../features/filters.ts';
+import { handleHelpTrigger, helpMenuHandler } from '../features/help.ts';
+import { logDelete, logEdit } from '../features/messageLog.ts';
+import { handleTagTrigger, tagModalHandler } from '../features/tags.ts';
 import { handleTesterPrefix } from '../features/testerPrefix.ts';
-import { handleProgramInteraction } from '../features/testerPrograms.ts';
+import { applicationHandler, sessionHandler } from '../features/testerPrograms.ts';
+import type { ComponentHandler } from '../types.ts';
 import { describeError, ignore } from '../utils/helpers.ts';
 import { replyEphemeral } from '../utils/replies.ts';
-import { checkFilters } from '../features/filters.ts';
-import { logDelete, logEdit } from '../features/messageLog.ts';
-import { handleAnnouncementInteraction } from '../features/announcements.ts';
-import { handleBetAutocomplete, handleGamblingInteraction } from '../commands/gambling.ts';
-import { handleAdminInteraction } from '../commands/admin.ts';
+
+type MessageHandler = (message: Message<true>) => Promise<boolean>;
+
+const MESSAGE_HANDLERS: readonly MessageHandler[] = [
+  checkMessage,
+  checkFilters,
+  handleTesterPrefix,
+  handleHelpTrigger,
+  handleTagTrigger,
+];
+
+const componentHandlers = new Map([
+  tagModalHandler,
+  helpMenuHandler,
+  applicationHandler,
+  sessionHandler,
+  announcementModalHandler,
+  blackjackButtons,
+  adminPanelHandler,
+].map((handler: ComponentHandler) => [handler.scope, handler]));
+
+const isUserMessage = (message: Message): message is Message<true> => !message.author.bot && message.inGuild();
 
 async function runSafely(interaction: RepliableInteraction, task: () => unknown): Promise<void> {
   try {
     await task();
   } catch (err) {
     console.error(err);
-    if (!interaction.replied) await replyEphemeral(interaction, 'Something went wrong. Check the console.').catch(ignore);
+    if (!interaction.replied && !interaction.deferred)
+      await replyEphemeral(interaction, 'Something went wrong. Check the console.').catch(ignore);
   }
+}
+
+function dispatchComponent(
+  handler: ComponentHandler, interaction: MessageComponentInteraction<'cached'> | ModalSubmitInteraction<'cached'>, args: string[],
+): Promise<unknown> | undefined {
+  if (interaction.isButton()) return handler.button?.(interaction, args);
+  if (interaction.isModalSubmit()) return handler.modal?.(interaction, args);
+  if (interaction.isStringSelectMenu()) return handler.stringSelect?.(interaction, args);
+  if (interaction.isUserSelectMenu()) return handler.userSelect?.(interaction, args);
+  return undefined;
+}
+
+async function autocomplete(interaction: AutocompleteInteraction<'cached'>): Promise<void> {
+  await commandsByName.get(interaction.commandName)?.autocomplete?.(interaction).catch(console.error);
 }
 
 export async function registerCommands(client: Client<true>): Promise<void> {
@@ -36,27 +77,25 @@ export async function registerCommands(client: Client<true>): Promise<void> {
 
 export async function onInteraction(interaction: Interaction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
-  if (await handleBetAutocomplete(interaction)) return;
-  if (await handleProgramInteraction(interaction)) return;
-  if (await handleHelpInteraction(interaction)) return;
-  if (await handleAnnouncementInteraction(interaction)) return;
-  if (await handleGamblingInteraction(interaction)) return;
-  if (await handleAdminInteraction(interaction)) return;
+  if (interaction.isAutocomplete()) return autocomplete(interaction);
+
   if (interaction.isChatInputCommand()) {
     const command = commandsByName.get(interaction.commandName);
     if (command) await runSafely(interaction, () => runCommand(command, interaction));
-  } else if (interaction.isModalSubmit() && isTagModal(interaction.customId)) {
-    await runSafely(interaction, () => handleTagModal(interaction));
+    return;
+  }
+
+  if (interaction.isMessageComponent() || interaction.isModalSubmit()) {
+    const [scope = '', ...args] = interaction.customId.split(':');
+    const handler = componentHandlers.get(scope);
+    if (handler) await runSafely(interaction, () => dispatchComponent(handler, interaction, args));
   }
 }
 
 export async function onMessage(message: Message): Promise<void> {
+  if (!isUserMessage(message)) return;
   try {
-    if (await checkMessage(message)) return;
-    if (await checkFilters(message)) return;
-    if (await handleTesterPrefix(message)) return;
-    if (await handleHelpTrigger(message)) return;
-    await handleTagTrigger(message);
+    for (const handle of MESSAGE_HANDLERS) if (await handle(message)) return;
   } catch (err) {
     console.error(err);
   }
@@ -65,6 +104,7 @@ export async function onMessage(message: Message): Promise<void> {
 export function onMessageEdit(previous: Message | PartialMessage, current: Message): void {
   if (previous.content === current.content) return;
   logEdit(previous, current).catch(console.error);
+  if (!isUserMessage(current)) return;
   checkMessage(current)
     .then(handled => handled || checkFilters(current, true))
     .catch(console.error);

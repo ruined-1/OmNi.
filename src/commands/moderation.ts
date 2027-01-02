@@ -4,6 +4,7 @@ import type { SlashCommand, SlashInteraction } from '../types.ts';
 import { ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
 import { replyEphemeral, respond } from '../utils/replies.ts';
+import { MINUTE } from '../utils/time.ts';
 
 const DEFAULT_REASON = 'No reason given.';
 const MAX_REASON_LENGTH = 400;
@@ -106,7 +107,7 @@ const mute = moderationCommand({
   verb: 'mute',
   botNeeds: 'moderatable',
   execute: ({ interaction, member, reason }) =>
-    member.timeout(interaction.options.getInteger('minutes', true) * 60_000, reason),
+    member.timeout(interaction.options.getInteger('minutes', true) * MINUTE, reason),
 });
 
 const unmute = moderationCommand({
