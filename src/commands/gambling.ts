@@ -1,6 +1,6 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder,
-  type Interaction, type SlashCommandIntegerOption,
+  type Interaction, type SlashCommandStringOption,
 } from 'discord.js';
 import { getAccount, payout, settleBet, takeBet } from '../database/economy.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
@@ -10,10 +10,42 @@ import { NO_MENTIONS, replyEphemeral } from '../utils/replies.ts';
 import { COLORS, richContainer, richReply } from '../utils/style.ts';
 import { consumeRig, type RigMode } from '../database/admin.ts';
 
-const betOption = (option: SlashCommandIntegerOption) =>
-  option.setName('bet').setDescription(`Amount to bet (${GAMBLING.minBet}-${GAMBLING.maxBet.toLocaleString('en-US')})`)
-    .setRequired(true).setMinValue(GAMBLING.minBet).setMaxValue(GAMBLING.maxBet);
-const betFrom = (interaction: SlashInteraction) => interaction.options.getInteger('bet', true);
+const betOption = (option: SlashCommandStringOption) =>
+  option.setName('bet').setDescription('Amount: a number, all, half, 1/4, 25%, 10k...')
+    .setRequired(true).setMaxLength(20);
+
+const BET_WORDS: Record<string, number> = {
+  all: 1, max: 1, allin: 1, 'all in': 1, 'all-in': 1, half: 0.5, quarter: 0.25, third: 1 / 3,
+};
+const BET_SUFFIXES: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
+
+// Turns what the player typed into a bet, or returns a message explaining what was wrong
+function parseBet(input: string, balance: number): number | string {
+  const text = input.trim().toLowerCase().replaceAll(',', '').replaceAll('_', '');
+  const range = `Bets are between ${money(GAMBLING.minBet)} and ${money(GAMBLING.maxBet)}.`;
+
+  let fraction: number | null = null;
+  let match: RegExpMatchArray | null;
+  if (Object.hasOwn(BET_WORDS, text)) fraction = BET_WORDS[text]!;
+  else if ((match = text.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/))) fraction = Number(match[1]) / Number(match[2]);
+  else if ((match = text.match(/^(\d+(?:\.\d+)?)\s*%$/))) fraction = Number(match[1]) / 100;
+
+  if (fraction !== null) {
+    if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1)
+      return 'Use a fraction between 0 and 1, like 1/4 or 25%.';
+    const amount = Math.min(Math.floor(balance * fraction), GAMBLING.maxBet);
+    return amount < GAMBLING.minBet ? `That works out to less than the minimum bet of ${money(GAMBLING.minBet)}.` : amount;
+  }
+
+  match = text.match(/^(\d+(?:\.\d+)?)\s*([kmb])?$/);
+  if (!match) return 'Enter a number, or something like all, half, 1/4, 25% or 10k.';
+  const amount = Math.floor(Number(match[1]) * (match[2] ? BET_SUFFIXES[match[2]]! : 1));
+  return amount < GAMBLING.minBet || amount > GAMBLING.maxBet ? range : amount;
+}
+
+const betFrom = (interaction: SlashInteraction) =>
+  parseBet(interaction.options.getString('bet', true), getAccount(interaction.guildId, interaction.user.id).balance);
+
 // An admin-set outcome for this player, if any. Only used up when they can afford the bet
 const riggedFor = (interaction: SlashInteraction, bet: number): RigMode | null =>
   getAccount(interaction.guildId, interaction.user.id).balance >= bet
@@ -62,12 +94,13 @@ const game = (name: string, description: string, build: (b: SlashCommandBuilder)
 // Coinflip
 const coinflip: SlashCommand = {
   data: game('coinflip', 'Bet on heads or tails', b => b
-    .addIntegerOption(betOption)
+    .addStringOption(betOption)
     .addStringOption(option => option.setName('side').setDescription('Your call').setRequired(true)
       .addChoices({ name: 'heads', value: 'heads' }, { name: 'tails', value: 'tails' }))),
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
+    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const side = interaction.options.getString('side', true);
     const rig = riggedFor(interaction, bet);
     const landed = rig ? (rig === 'win' ? side : side === 'heads' ? 'tails' : 'heads') : pick(['heads', 'tails']);
@@ -79,14 +112,15 @@ const coinflip: SlashCommand = {
 // Dice
 const rollTwo = () => [randomInt(1, 6), randomInt(1, 6)] as const;
 const dice: SlashCommand = {
-  data: game('dice', 'Roll two dice against the dealer', b => b.addIntegerOption(betOption)),
+  data: game('dice', 'Roll two dice against the dealer', b => b.addStringOption(betOption)),
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
+    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const rig = riggedFor(interaction, bet);
     const [[a, b], [c, d]] = until(() => [rollTwo(), rollTwo()] as const, ([mine, theirs]) => {
-        const diff = mine[0] + mine[1] - (theirs[0] + theirs[1]);
-        return rig === null || (rig === 'win' ? diff > 0 : diff < 0);
+      const diff = mine[0] + mine[1] - (theirs[0] + theirs[1]);
+      return rig === null || (rig === 'win' ? diff > 0 : diff < 0);
     });
     const you = a + b;
     const dealer = c + d;
@@ -104,10 +138,11 @@ const THREE_OF_A_KIND: Record<string, number> = { '🍒': 4, '🍋': 6, '🍇': 
 type Reels = readonly [string, string, string];
 const spin = (): Reels => [pick(REEL), pick(REEL), pick(REEL)];
 const slots: SlashCommand = {
-  data: game('slots', 'Spin the slot machine', b => b.addIntegerOption(betOption)),
+  data: game('slots', 'Spin the slot machine', b => b.addStringOption(betOption)),
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
+    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const rig = riggedFor(interaction, bet);
     const reels: Reels = rig === 'win' ? ((s: string) => [s, s, s] as const)(pick(['🍒', '🍋', '🍇', '🔔']))
       : rig === 'lose' ? until(spin, r => new Set(r).size === 3) : spin();
@@ -142,7 +177,7 @@ const OUTSIDE_BETS: Record<string, (n: number) => boolean> = {
 
 const roulette: SlashCommand = {
   data: game('roulette', 'Bet on a roulette wheel (0-36)', b => b
-    .addIntegerOption(betOption)
+    .addStringOption(betOption)
     .addStringOption(option => option.setName('pick').setDescription('Outside bet')
       .addChoices(...Object.keys(OUTSIDE_BETS).map(name => ({ name, value: name }))))
     .addIntegerOption(option => option.setName('number').setDescription('Or a single number (pays 36x)')
@@ -150,6 +185,7 @@ const roulette: SlashCommand = {
   category: 'Gambling',
   run(interaction) {
     const bet = betFrom(interaction);
+    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const choice = interaction.options.getString('pick');
     const number = interaction.options.getInteger('number');
     if ((choice === null) === (number === null)) return replyEphemeral(interaction, 'Choose either a pick or a number, not both.');
@@ -290,12 +326,13 @@ function deal(rig: RigMode | null): Pick<BlackjackGame, 'deck' | 'player' | 'dea
 }
 
 const blackjack: SlashCommand = {
-  data: game('blackjack', 'Play a hand of blackjack', b => b.addIntegerOption(betOption)),
+  data: game('blackjack', 'Play a hand of blackjack', b => b.addStringOption(betOption)),
   category: 'Gambling',
   run(interaction) {
     const { guildId, user } = interaction;
     if (games.has(gameKey(guildId, user.id))) return replyEphemeral(interaction, 'You already have a blackjack game running.');
     const bet = betFrom(interaction);
+    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     if (!takeBet(guildId, user.id, bet)) return cantAfford(interaction, bet);
 
     const g: BlackjackGame = {
