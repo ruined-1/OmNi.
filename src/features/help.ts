@@ -1,13 +1,13 @@
 import {
   ActionRowBuilder, ContainerBuilder, MessageFlags, PermissionsBitField, SectionBuilder, SeparatorBuilder,
-  SeparatorSpacingSize, SlashCommandBuilder, StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
-  type Interaction, type Message, type User,
+  SeparatorSpacingSize, SlashCommandBuilder, StringSelectMenuBuilder, PermissionFlagsBits, TextDisplayBuilder, ThumbnailBuilder,
+  type Interaction, type Message, type GuildMember, type User,
 } from 'discord.js';
 import { replyEphemeral } from '../utils/replies.ts';
 import { commands } from '../commands/index.ts';
 import { getGuildConfig } from '../database/config.ts';
 import type { SlashCommand } from '../types.ts';
-import { accessLabel } from '../utils/access.ts';
+import { accessLabel, hasAccess } from '../utils/access.ts';
 import { commandUsages, type CommandUsage } from '../utils/usage.ts';
 import { normalizeKeyword, tagTrigger } from './tags.ts';
 
@@ -39,13 +39,25 @@ function permissionLabel({ access, data }: SlashCommand): string {
     .join(', ');
 }
 
-function helpEntries(prefix: string): HelpEntry[] {
-  const entries = commands
-    .filter(command => !command.hidden)
-    .flatMap(command => {
-      const permission = permissionLabel(command);
-      return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
-    });
+function canUse(command: SlashCommand, member: GuildMember): boolean {
+  if (command.hidden) return false;
+  if (command.access) {
+    return hasAccess(
+      { guildId: member.guild.id, member, memberPermissions: member.permissions, reply: async () => undefined },
+      command.access);
+  }
+  const required = command.data.toJSON().default_member_permissions;
+  if (!required) return true;
+  return required === '0'
+    ? member.permissions.has(PermissionFlagsBits.Administrator)
+    : member.permissions.has(BigInt(required));
+}
+
+function helpEntries(prefix: string, member: GuildMember): HelpEntry[] {
+  const entries = commands.filter(command => canUse(command, member)).flatMap(command => {
+    const permission = permissionLabel(command);
+    return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
+  });
   return [...entries, { ...tagTrigger, usage: `${prefix}${tagTrigger.usage}`, permission: 'All Members' }];
 }
 
@@ -71,8 +83,8 @@ const plural = (count: number) => `${count} command${count === 1 ? '' : 's'}`;
 const text = (content: string) => new TextDisplayBuilder().setContent(content.slice(0, 3800));
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
-function helpView(prefix: string, page: string, ownerId: string, bot: User) {
-  const groups = Map.groupBy(helpEntries(prefix), entry => entry.category);
+function helpView(prefix: string, page: string, ownerId: string, bot: User, member: GuildMember) {
+  const groups = Map.groupBy(helpEntries(prefix, member), entry => entry.category);
   const entries = groups.get(page);
 
   const header = entries
@@ -116,7 +128,8 @@ export async function handleHelpTrigger(message: Message): Promise<boolean> {
   if (!message.content.startsWith(prefix)) return false;
   if (normalizeKeyword(message.content.slice(prefix.length)) !== 'help') return false;
 
-  await message.reply(helpView(prefix, 'home', message.author.id, message.client.user));
+  const member = message.member ?? await message.guild.members.fetch(message.author.id);
+  await message.reply(helpView(prefix, 'home', message.author.id, message.client.user, member));
   return true;
 }
 
@@ -128,7 +141,7 @@ export async function handleHelpInteraction(interaction: Interaction): Promise<b
     return true;
   }
   const { prefix } = getGuildConfig(interaction.guildId);
-  await interaction.update(helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user));
+  await interaction.update(helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user, interaction.member));
   return true;
 }
 
@@ -139,7 +152,7 @@ export function createHelpCommand(): SlashCommand {
     run(interaction) {
       const { prefix } = getGuildConfig(interaction.guildId);
       return interaction.reply({
-        ...helpView(prefix, 'home', interaction.user.id, interaction.client.user),
+        ...helpView(prefix, 'home', interaction.user.id, interaction.client.user, interaction.member),
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     },
