@@ -1,23 +1,42 @@
-import { get, run } from './connection.ts';
+import { collection } from './connection.ts';
 
 export interface GuildConfig {
-  guild: string;
   prefix: string;
-  log_channel: string | null;
-  manager_role: string | null;
-  tester_role: string | null;
-  helper_role: string | null;
+  logChannel: string | null;
+  managerRole: string | null;
+  testerRole: string | null;
+  helperRole: string | null;
 }
 
-export type ConfigColumn = Exclude<keyof GuildConfig, 'guild'>;
-export type RoleColumn = 'manager_role' | 'tester_role' | 'helper_role';
+export type RoleSetting = 'managerRole' | 'testerRole' | 'helperRole';
 
-export function getGuildConfig(guildId: string): GuildConfig {
-  run('INSERT OR IGNORE INTO config (guild) VALUES (?)', guildId);
-  return get<GuildConfig>('SELECT * FROM config WHERE guild = ?', guildId)!;
+type StoredConfig = Partial<GuildConfig> & { guildId: string };
+
+const DEFAULT_CONFIG: GuildConfig = {
+  prefix: '?',
+  logChannel: null,
+  managerRole: null,
+  testerRole: null,
+  helperRole: null,
+};
+
+const configs = () => collection<StoredConfig>('config');
+const cache = new Map<string, GuildConfig>();
+
+export async function getGuildConfig(guildId: string): Promise<GuildConfig> {
+  const cached = cache.get(guildId);
+  if (cached) return cached;
+
+  const stored = await configs().findOne({ guildId }, { projection: { _id: 0, guildId: 0 } });
+  const config: GuildConfig = { ...DEFAULT_CONFIG, ...stored };
+  cache.set(guildId, config);
+  return config;
 }
 
-export function updateGuildConfig(guildId: string, column: ConfigColumn, value: string): void {
-  getGuildConfig(guildId);
-  run(`UPDATE config SET ${column} = ? WHERE guild = ?`, value, guildId);
+export async function updateGuildConfig(guildId: string, changes: Partial<GuildConfig>): Promise<void> {
+  const updates: Partial<GuildConfig> = Object.fromEntries(Object.entries(changes).filter(([, value]) => value));
+  if (!Object.keys(updates).length) return;
+
+  await configs().updateOne({ guildId }, { $set: updates }, { upsert: true });
+  cache.delete(guildId);
 }

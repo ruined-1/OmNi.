@@ -1,23 +1,19 @@
 import { Client, Events, GatewayIntentBits } from 'discord.js';
-import { restoreDatabaseFromBackup } from './backup/restore.ts';
-import { createDatabaseBackups } from './backup/scheduler.ts';
-import { onInteraction, onMessage, onMessageEdit, registerCommands } from './bot/events.ts';
+import { onInteraction, onMessage, onMessageDelete, onMessageEdit, registerCommands } from './bot/events.ts';
 import { startHealthServer } from './bot/healthServer.ts';
-import { startSessionTimer } from './features/testerPrograms.ts';
-import { onMessageDelete } from './bot/events.ts';
-import { startAnnouncementTimer } from './features/announcements.ts';
+import { closeDatabase, connectDatabase } from './database/connection.ts';
 import { env } from './env.ts';
+import { startAnnouncementTimer } from './features/announcements.ts';
+import { startSessionTimer } from './features/testerPrograms.ts';
 
 async function main(): Promise<void> {
-  const restoreOutcome = await restoreDatabaseFromBackup();
+  await connectDatabase();
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
   });
-  const backups = createDatabaseBackups(client, restoreOutcome);
 
   client.once(Events.ClientReady, async readyClient => {
     await registerCommands(readyClient);
-    backups.start();
     startSessionTimer(readyClient);
     startAnnouncementTimer(readyClient);
   });
@@ -28,8 +24,8 @@ async function main(): Promise<void> {
 
   startHealthServer(client);
   process.once('SIGTERM', async () => {
-    await backups.backupNow();
     await client.destroy();
+    await closeDatabase();
     process.exit(0);
   });
 

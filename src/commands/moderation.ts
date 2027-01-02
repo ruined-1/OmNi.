@@ -67,7 +67,7 @@ function moderationCommand(action: ModerationAction): SlashCommand {
       else if (member) await action.execute({ interaction, user, member, reason });
       else return replyEphemeral(interaction, 'That user is not in this server.');
 
-      const id = addRecord(interaction.guildId, user.id, action.verb, reason, interaction.user.id);
+      const id = await addRecord(interaction.guildId, user.id, action.verb, reason, interaction.user.id);
       await logToModChannel(interaction.guild, `${action.verb} #${id}`, {
         User: `${user} (${user.id})`, Reason: reason, By: interaction.user,
       });
@@ -139,11 +139,11 @@ const unban: SlashCommand = {
 const history: SlashCommand = {
   data: targetCommandData('history', `Show a user's moderation record`, PermissionFlagsBits.ModerateMembers),
   category: 'Moderation',
-  run(interaction) {
+  async run(interaction) {
     const user = interaction.options.getUser('user', true);
-    const lines = moderationHistory(interaction.guildId, user.id)
+    const lines = (await moderationHistory(interaction.guildId, user.id))
       .map(record => `#${record.id} ${record.type}: ${record.reason.slice(0, HISTORY_PREVIEW_LENGTH)}`);
-      return respond(interaction, 'Moderation History', { User: user, 'Records Shown': lines.length },
+    return respond(interaction, 'Moderation History', { User: user, 'Records Shown': lines.length },
       lines.map(line => `- ${line}`).join('\n') || 'Clean record.');
   },
 };

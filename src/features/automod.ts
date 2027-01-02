@@ -50,7 +50,7 @@ export async function checkMessage(message: Message): Promise<boolean> {
   const member = message.member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member || member.permissions.has(PermissionFlagsBits.ManageGuild)) return false;
 
-  const hits = listBlockedWords(message.guildId).filter(entry => buildWordPattern(entry.word).test(message.content));
+  const hits = (await listBlockedWords(message.guildId)).filter(entry => buildWordPattern(entry.word).test(message.content));
   if (!hits.length) return false;
 
   const severity = harshestSeverity(hits);
@@ -62,7 +62,7 @@ export async function checkMessage(message: Message): Promise<boolean> {
   let punished = true;
   try {
     await punish(member, severity, reason, userNotice(severity, spoilerSafeWords));
-    addRecord(message.guildId, member.id, severity, reason, message.client.user.id);
+    await addRecord(message.guildId, member.id, severity, reason, message.client.user.id);
   } catch (err) {
     console.error(err);
     punished = false;

@@ -1,4 +1,4 @@
-import { all, changed, run } from './connection.ts';
+import { collection } from './connection.ts';
 
 export const SEVERITIES = ['warn', 'mute', 'ban'] as const;
 export type Severity = typeof SEVERITIES[number];
@@ -8,12 +8,29 @@ export interface BlockedWord {
   severity: Severity;
 }
 
-export const listBlockedWords = (guildId: string) =>
-  all<BlockedWord>('SELECT word, severity FROM automod WHERE guild = ?', guildId);
-
-export function blockWord(guildId: string, word: string, severity: Severity): void {
-  run('INSERT OR REPLACE INTO automod (guild, word, severity) VALUES (?, ?, ?)', guildId, word, severity);
+export interface StoredBlockedWord extends BlockedWord {
+  guildId: string;
 }
 
-export const unblockWord = (guildId: string, word: string) =>
-  changed('DELETE FROM automod WHERE guild = ? AND word = ?', guildId, word);
+const blockedWords = () => collection<StoredBlockedWord>('automod');
+const cache = new Map<string, BlockedWord[]>();
+
+export async function listBlockedWords(guildId: string): Promise<BlockedWord[]> {
+  const cached = cache.get(guildId);
+  if (cached) return cached;
+
+  const words = await blockedWords().find({ guildId }, { projection: { _id: 0, word: 1, severity: 1 } }).toArray();
+  cache.set(guildId, words);
+  return words;
+}
+
+export async function blockWord(guildId: string, word: string, severity: Severity): Promise<void> {
+  await blockedWords().updateOne({ guildId, word }, { $set: { severity } }, { upsert: true });
+  cache.delete(guildId);
+}
+
+export async function unblockWord(guildId: string, word: string): Promise<boolean> {
+  const { deletedCount } = await blockedWords().deleteOne({ guildId, word });
+  cache.delete(guildId);
+  return deletedCount > 0;
+}

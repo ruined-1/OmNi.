@@ -5,8 +5,8 @@ import {
 } from 'discord.js';
 import { getGuildConfig } from '../database/config.ts';
 import {
-  addApplication, addSession, dueSessions, findApplication, findSession, hasPendingApplication, markStarted,
-  recordAttendance, resolveApplication, sessionSignups, toggleSignup, type Application, type Session,
+  addApplication, addSession, claimDueSession, findApplication, findSession, hasPendingApplication,
+  recordAttendance, resolveApplication, toggleSignup, type Application, type Session,
 } from '../database/programs.ts';
 import { addTester, findTester } from '../database/testers.ts';
 import type { SlashCommand } from '../types.ts';
@@ -43,7 +43,7 @@ function applicationModal(): ModalBuilder {
 function reviewPayload(app: Application, result?: string) {
   const text = [
     `## Tester Application #${app.id}`, '',
-    `* **Applicant:** <@${app.user}>`, `* **Game(s):** ${app.game}`, `* **Experience:** ${app.experience}`,
+    `* **Applicant:** <@${app.userId}>`, `* **Game(s):** ${app.game}`, `* **Experience:** ${app.experience}`,
     ...(result ? ['', result] : []),
   ].join('\n');
   return result ? card(text.slice(0, TEXT_DISPLAY_LIMIT))
@@ -52,52 +52,53 @@ function reviewPayload(app: Application, result?: string) {
 }
 
 async function submitApplication(i: ModalSubmitInteraction<'cached'>) {
-  if (findTester(i.guildId, i.user.id)) return replyEphemeral(i, 'You are already a tester.');
-  if (hasPendingApplication(i.guildId, i.user.id)) return replyEphemeral(i, 'You already have a pending application.');
-  const channelId = getGuildConfig(i.guildId).log_channel;
+  if (await findTester(i.guildId, i.user.id)) return replyEphemeral(i, 'You are already a tester.');
+  if (await hasPendingApplication(i.guildId, i.user.id)) return replyEphemeral(i, 'You already have a pending application.');
+  const channelId = (await getGuildConfig(i.guildId)).logChannel;
   const channel = channelId ? await i.guild.channels.fetch(channelId).catch(() => null) : null;
   if (!channel?.isSendable()) return replyEphemeral(i, 'Applications are not set up. Ask staff to set a log channel with /setup.');
 
   const game = i.fields.getTextInputValue('game').trim();
   const experience = i.fields.getTextInputValue('experience').trim();
-  const id = addApplication(i.guildId, i.user.id, game, experience);
-  await channel.send(reviewPayload({ id, user: i.user.id, game, experience }));
+  const id = await addApplication(i.guildId, i.user.id, game, experience);
+  await channel.send(reviewPayload({ id, userId: i.user.id, game, experience }));
   return replyEphemeral(i, 'Application sent. Staff will review it.');
 }
 
 async function reviewApplication(i: ButtonInteraction<'cached'>, id: number, approve: boolean) {
-  if (!hasAccess(i, 'manager')) return denyAccess(i, 'manager');
-  const app = findApplication(i.guildId, id);
-  if (!app || !resolveApplication(i.guildId, id, approve ? 'approved' : 'denied'))
+  if (!await hasAccess(i, 'manager')) return denyAccess(i, 'manager');
+  const app = await findApplication(i.guildId, id);
+  if (!app || !await resolveApplication(i.guildId, id, approve ? 'approved' : 'denied'))
     return replyEphemeral(i, 'That application was already handled.');
-  if (approve && !findTester(i.guildId, app.user)) addTester(i.guildId, app.user);
+  if (approve && !await findTester(i.guildId, app.userId)) await addTester(i.guildId, app.userId);
 
   await i.update(reviewPayload(app, `**${approve ? 'Approved' : 'Denied'} by ${i.user}**`));
 
-  const roleId = getGuildConfig(i.guildId).tester_role;
-  if (approve && roleId) await i.guild.members.fetch(app.user).then(member => member.roles.add(roleId)).catch(ignore);
+  const roleId = (await getGuildConfig(i.guildId)).testerRole;
+  if (approve && roleId) await i.guild.members.fetch(app.userId).then(member => member.roles.add(roleId)).catch(ignore);
   const verdict = approve ? 'accepted. Welcome to the testing team!' : 'not accepted this time.';
-  await i.client.users.fetch(app.user).then(user => user.send(card(`Your tester application in ${i.guild.name} was ${verdict}`))).catch(ignore);
+  await i.client.users.fetch(app.userId).then(user => user.send(card(`Your tester application in ${i.guild.name} was ${verdict}`))).catch(ignore);
 }
 
 function sessionPayload(session: Session) {
-  const users = sessionSignups(session.id);
+  const users = session.signups;
+  const starts = Math.floor(session.startsAt / 1000);
   const text = [
     `## Playtest Session • ${session.game}`, '',
-    `* **Starts:** <t:${Math.floor(session.starts / 1000)}:f> (<t:${Math.floor(session.starts / 1000)}:R>)`,
-    `* **Host:** <@${session.host}>`,
+    `* **Starts:** <t:${starts}:f> (<t:${starts}:R>)`,
+    `* **Host:** <@${session.hostId}>`,
     `* **Signed up (${users.length}):** ${users.map(user => `<@${user}>`).join(' ') || 'nobody yet'}`,
   ].join('\n');
   return withButtons(text, button(`session:toggle:${session.id}`, 'Join / Leave', ButtonStyle.Primary));
 }
 
 async function toggleSession(i: ButtonInteraction<'cached'>, id: number) {
-  const session = findSession(i.guildId, id);
+  const session = await findSession(i.guildId, id);
   if (!session) return replyEphemeral(i, 'Session not found.');
-  if (session.notified || session.starts <= Date.now()) return replyEphemeral(i, 'This session has already started.');
-  if (!findTester(i.guildId, i.user.id)) return replyEphemeral(i, 'Only registered testers can join.');
-  toggleSignup(id, i.user.id);
-  return i.update(sessionPayload(session));
+  if (session.started || session.startsAt <= Date.now()) return replyEphemeral(i, 'This session has already started.');
+  if (!await findTester(i.guildId, i.user.id)) return replyEphemeral(i, 'Only registered testers can join.');
+  const updated = await toggleSignup(i.guildId, id, i.user.id);
+  return i.update(sessionPayload(updated ?? session));
 }
 
 export async function handleProgramInteraction(i: Interaction): Promise<boolean> {
@@ -121,11 +122,10 @@ export async function handleProgramInteraction(i: Interaction): Promise<boolean>
 export function startSessionTimer(client: Client<true>): void {
   setInterval(async () => {
     try {
-      for (const session of dueSessions()) {
-        markStarted(session.id);
-        const users = sessionSignups(session.id);
-        recordAttendance(session.guild, users);
-        const channel = await client.channels.fetch(session.channel).catch(() => null);
+      for (let session = await claimDueSession(); session; session = await claimDueSession()) {
+        const users = session.signups;
+        await recordAttendance(session.guildId, users);
+        const channel = await client.channels.fetch(session.channelId).catch(() => null);
         if (!channel?.isSendable()) continue;
         const pings = users.map(user => `<@${user}>`).join(' ');
         await channel.send({ content: `**${session.game}** is starting now!\n${pings}`.slice(0, 2000), allowedMentions: { users } });
@@ -161,8 +161,8 @@ const sessionCreate: SlashCommand = {
     const { channel } = interaction;
     if (!channel?.isSendable()) return replyEphemeral(interaction, 'Use this in a text channel.');
     const starts = Date.now() + interaction.options.getInteger('minutes', true) * 60_000;
-    const id = addSession(interaction.guildId, channel.id, interaction.options.getString('game', true), starts, interaction.user.id);
-    await channel.send(sessionPayload(findSession(interaction.guildId, id)!));
+    const session = await addSession(interaction.guildId, channel.id, interaction.options.getString('game', true), starts, interaction.user.id);
+    await channel.send(sessionPayload(session));
     return replyEphemeral(interaction, 'Session posted.');
   },
 };

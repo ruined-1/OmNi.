@@ -1,6 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
 import {
-  claimDaily, claimWork, getAccount, getRobState, protectUser, rankOf, setRobCooldown, topBalances, transfer,
+  claimDaily, claimRobAttempt, claimWork, getAccount, getRobState, protectUser, rankOf, topBalances, transfer,
 } from '../database/economy.ts';
 import type { SlashCommand } from '../types.ts';
 import { DAILY, MAX_PAY, ROB, WORK, bar, money, randomInt, tierOf, when } from '../utils/economy.ts';
@@ -22,15 +22,15 @@ const balanceCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('balance').setDescription('Check your balance or another member')
     .addUserOption(option => option.setName('user').setDescription('Whose balance')),
   category: 'Economy',
-  run(interaction) {
+  async run(interaction) {
     const user = interaction.options.getUser('user') ?? interaction.user;
     if (user.bot) return replyEphemeral(interaction, 'Bots do not have accounts.');
-    const { balance } = getAccount(interaction.guildId, user.id);
+    const { balance } = await getAccount(interaction.guildId, user.id);
     return richReply(interaction, {
       user, icon: '👛', title: 'Balance', headline: `${user.displayName}'s wallet`, color: COLORS.sky,
       stats: [
         ['💰', 'You Have', money(balance)],
-        ['🏆', 'Server Rank', `#${rankOf(interaction.guildId, balance)}`],
+        ['🏆', 'Server Rank', `#${await rankOf(interaction.guildId, balance)}`],
         ['✨', 'Status', tierOf(balance)],
       ],
     });
@@ -40,18 +40,20 @@ const balanceCommand: SlashCommand = {
 const dailyCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('daily').setDescription('Claim your daily reward'),
   category: 'Economy',
-  run(interaction) {
+  async run(interaction) {
     const { guildId, user } = interaction;
-    const account = getAccount(guildId, user.id);
+    const account = await getAccount(guildId, user.id);
     const now = Date.now();
-    const readyAt = account.last_daily + DAILY.cooldownMs;
-    if (now < readyAt) return replyEphemeral(interaction, `You already claimed your daily reward. Come back ${when(readyAt)}.`);
+    const readyAt = account.lastDaily + DAILY.cooldownMs;
+    const alreadyClaimed = `You already claimed your daily reward. Come back ${when(readyAt)}.`;
+    if (now < readyAt) return replyEphemeral(interaction, alreadyClaimed);
 
-    const keepsStreak = account.last_daily > 0 && now - account.last_daily <= DAILY.streakWindowMs;
+    const keepsStreak = account.lastDaily > 0 && now - account.lastDaily <= DAILY.streakWindowMs;
     const streak = keepsStreak ? account.streak + 1 : 1;
     const bonus = Math.min(streak - 1, DAILY.maxBonusDays) * DAILY.streakBonus;
     const reward = DAILY.reward + bonus;
-    const balance = claimDaily(guildId, user.id, reward, streak, now);
+    const balance = await claimDaily(guildId, user.id, account.lastDaily, reward, streak, now);
+    if (balance === null) return replyEphemeral(interaction, alreadyClaimed);
     const cap = DAILY.maxBonusDays + 1;
     return richReply(interaction, {
       user, icon: '🎁', title: 'Daily Reward', headline: `🎉 You claimed ${money(reward)}!`, color: COLORS.pink,
@@ -69,15 +71,17 @@ const dailyCommand: SlashCommand = {
 const workCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('work').setDescription('Work a shift to earn coins'),
   category: 'Economy',
-  run(interaction) {
+  async run(interaction) {
     const { guildId, user } = interaction;
-    const account = getAccount(guildId, user.id);
+    const account = await getAccount(guildId, user.id);
     const now = Date.now();
-    const readyAt = account.last_work + WORK.cooldownMs;
-    if (now < readyAt) return replyEphemeral(interaction, `You are tired. You can work again ${when(readyAt)}.`);
+    const readyAt = account.lastWork + WORK.cooldownMs;
+    const tired = `You are tired. You can work again ${when(readyAt)}.`;
+    if (now < readyAt) return replyEphemeral(interaction, tired);
 
     const pay = randomInt(WORK.min, WORK.max);
-    const balance = claimWork(guildId, user.id, pay, now);
+    const balance = await claimWork(guildId, user.id, account.lastWork, pay, now);
+    if (balance === null) return replyEphemeral(interaction, tired);
     return richReply(interaction, {
       user, icon: '💼', title: 'Shift Complete', headline: `💵 You earned ${money(pay)}`, color: COLORS.mint,
       body: JOBS[randomInt(0, JOBS.length - 1)]!(money(pay)),
@@ -92,19 +96,19 @@ const payCommand: SlashCommand = {
     .addIntegerOption(option => option.setName('amount').setDescription('How much').setRequired(true)
       .setMinValue(1).setMaxValue(MAX_PAY)),
   category: 'Economy',
-  run(interaction) {
+  async run(interaction) {
     const target = interaction.options.getUser('user', true);
     const amount = interaction.options.getInteger('amount', true);
     if (target.bot || target.id === interaction.user.id) return replyEphemeral(interaction, 'Pick another member.');
-    if (!transfer(interaction.guildId, interaction.user.id, target.id, amount))
-      return replyEphemeral(interaction, `You do not have ${money(amount)}.`);
+    const remaining = await transfer(interaction.guildId, interaction.user.id, target.id, amount);
+    if (remaining === null) return replyEphemeral(interaction, `You do not have ${money(amount)}.`);
     return richReply(interaction, {
       user: interaction.user, icon: '💸', title: 'Transfer', color: COLORS.sky,
       headline: `${interaction.user.displayName} ➜ ${target.displayName}`,
       stats: [
         ['💵', 'Amount', money(amount)],
         ['🎯', 'Sent To', `${target}`],
-        ['👑', 'Your Balance', money(getAccount(interaction.guildId, interaction.user.id).balance)],
+        ['👑', 'Your Balance', money(remaining)],
       ],
     });
   },
@@ -113,9 +117,9 @@ const payCommand: SlashCommand = {
 const leaderboardCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('leaderboard').setDescription('Show the richest members'),
   category: 'Economy',
-  run(interaction) {
-    const rows = topBalances(interaction.guildId);
-    const lines = rows.map((row, index) => `${MEDALS[index] ?? `**${index + 1}.**`} <@${row.user}> › ${money(row.balance)}`);
+  async run(interaction) {
+    const rows = await topBalances(interaction.guildId);
+    const lines = rows.map((row, index) => `${MEDALS[index] ?? `**${index + 1}.**`} <@${row.userId}> › ${money(row.balance)}`);
     return richReply(interaction, {
       icon: '🏆', title: 'Rich List', headline: 'The wealthiest members', color: COLORS.gold,
       body: lines.join('\n') || 'Nobody has an account yet.',
@@ -127,46 +131,47 @@ const robCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('rob').setDescription('Try to rob another member (risky!)')
     .addUserOption(option => option.setName('user').setDescription('Your target').setRequired(true)),
   category: 'Economy',
-  run(interaction) {
+  async run(interaction) {
     const { guildId, user } = interaction;
     const target = interaction.options.getUser('user', true);
     if (target.bot || target.id === user.id) return replyEphemeral(interaction, 'Pick another member.');
 
     const now = Date.now();
-    const mine = getRobState(guildId, user.id);
-    if (now < mine.last_rob + ROB.cooldownMs)
-      return replyEphemeral(interaction, `You are laying low. Try again ${when(mine.last_rob + ROB.cooldownMs)}.`);
-    const theirs = getRobState(guildId, target.id);
-    if (now < theirs.protected_until)
-      return replyEphemeral(interaction, `${target} was robbed recently and is protected until ${when(theirs.protected_until)}.`);
+    const mine = await getRobState(guildId, user.id);
+    const layingLow = `You are laying low. Try again ${when(mine.lastRob + ROB.cooldownMs)}.`;
+    if (now < mine.lastRob + ROB.cooldownMs) return replyEphemeral(interaction, layingLow);
+    const theirs = await getRobState(guildId, target.id);
+    if (now < theirs.protectedUntil)
+      return replyEphemeral(interaction, `${target} was robbed recently and is protected until ${when(theirs.protectedUntil)}.`);
 
-    const robber = getAccount(guildId, user.id);
-    const victim = getAccount(guildId, target.id);
+    const robber = await getAccount(guildId, user.id);
+    const victim = await getAccount(guildId, target.id);
     if (robber.balance < ROB.minRobberBalance)
       return replyEphemeral(interaction, `You need at least ${money(ROB.minRobberBalance)} to risk a robbery, in case you get fined.`);
     if (victim.balance < ROB.minVictimBalance)
       return replyEphemeral(interaction, `${target} does not have enough coins to be worth robbing.`);
 
-    setRobCooldown(guildId, user.id, now);
+    if (!await claimRobAttempt(guildId, user.id, mine.lastRob, now)) return replyEphemeral(interaction, layingLow);
     const next = ['⏳', 'Next Attempt', when(now + ROB.cooldownMs)] as const;
 
     if (Math.random() < ROB.successChance) {
       const amount = Math.min(ROB.maxAmount, Math.max(1, Math.floor(victim.balance * between(ROB.stealShare))));
-      if (!transfer(guildId, target.id, user.id, amount))
+      if (await transfer(guildId, target.id, user.id, amount) === null)
         return replyEphemeral(interaction, 'They spent their coins before you could grab them!');
-      protectUser(guildId, target.id, now + ROB.protectionMs);
+      await protectUser(guildId, target.id, now + ROB.protectionMs);
       return richReply(interaction, {
         user, icon: '🥷', title: 'Heist', color: COLORS.mint, headline: `💰 Success! You stole ${money(amount)}`,
         body: `You slipped past ${target.displayName}'s guard and made off with the cash.`,
         stats: [
           ['🎯', 'Victim', `${target}`], ['💵', 'Stolen', money(amount)],
-          ['👑', 'Your Balance', money(getAccount(guildId, user.id).balance)], next,
+          ['👑', 'Your Balance', money((await getAccount(guildId, user.id)).balance)], next,
         ],
       });
     }
 
     const fine = Math.min(ROB.maxAmount, Math.max(1, Math.floor(robber.balance * between(ROB.fineShare))));
-    if (!transfer(guildId, user.id, target.id, fine)) {
+    const remaining = await transfer(guildId, user.id, target.id, fine);
+    if (remaining === null) {
       return richReply(interaction, {
         user, icon: '🥷', title: 'Heist', color: COLORS.push, headline: '🏃 You got away',
         body: 'The heist fell apart, but you escaped without paying anything.', stats: [next],
@@ -177,7 +182,7 @@ const robCommand: SlashCommand = {
       body: `${target.displayName} caught you red-handed, and you had to pay up.`,
       stats: [
         ['🎯', 'Paid To', `${target}`], ['💵', 'Fine', money(fine)],
-        ['👑', 'Your Balance', money(getAccount(guildId, user.id).balance)], next,
+        ['👑', 'Your Balance', money(remaining)], next,
       ],
     });
   },

@@ -30,7 +30,7 @@ export const commands: readonly SlashCommand[] = [
 
 export const commandsByName = new Map(commands.map(command => [command.data.name, command]));
 
-export function runCommand<Ctx extends AccessTarget>(command: SlashCommand<Ctx>, ctx: Ctx): unknown {
-  if (command.access && !hasAccess(ctx, command.access)) return denyAccess(ctx, command.access);
+export async function runCommand<Ctx extends AccessTarget>(command: SlashCommand<Ctx>, ctx: Ctx): Promise<unknown> {
+  if (command.access && !await hasAccess(ctx, command.access)) return denyAccess(ctx, command.access);
   return command.run(ctx);
 }

@@ -1,19 +1,22 @@
-import { all, changed, get, run } from './connection.ts';
+import { collection } from './connection.ts';
 
 export interface Tester {
-  user: string;
-  joined: number | null;
+  guildId: string;
+  userId: string;
+  joinedAt: Date | null;
 }
 
-export const findTester = (guildId: string, userId: string) =>
-  get<Tester>('SELECT user, joined FROM testers WHERE guild = ? AND user = ?', guildId, userId);
+const testers = () => collection<Tester>('testers');
 
-export const listTesters = (guildId: string) =>
-  all<Tester>('SELECT user, joined FROM testers WHERE guild = ? ORDER BY joined', guildId);
+export const findTester = (guildId: string, userId: string) => testers().findOne({ guildId, userId });
 
-export function addTester(guildId: string, userId: string): void {
-  run('INSERT INTO testers (guild, user, joined) VALUES (?, ?, ?)', guildId, userId, Date.now());
+export const listTesters = (guildId: string) => testers().find({ guildId }).sort({ joinedAt: 1 }).toArray();
+
+export async function addTester(guildId: string, userId: string): Promise<void> {
+  await testers().insertOne({ guildId, userId, joinedAt: new Date() });
 }
 
-export const removeTester = (guildId: string, userId: string) =>
-  changed('DELETE FROM testers WHERE guild = ? AND user = ?', guildId, userId);
+export async function removeTester(guildId: string, userId: string): Promise<boolean> {
+  const { deletedCount } = await testers().deleteOne({ guildId, userId });
+  return deletedCount > 0;
+}

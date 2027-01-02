@@ -3,7 +3,7 @@ import { getGuildConfig } from '../database/config.ts';
 import { TEXT_DISPLAY_LIMIT } from './replies.ts';
 
 export async function logToModChannel(guild: Guild, title: string, fields: Record<string, { toString(): string }>): Promise<void> {
-  const channelId = getGuildConfig(guild.id).log_channel;
+  const { logChannel: channelId } = await getGuildConfig(guild.id);
   if (!channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel?.isSendable()) return;

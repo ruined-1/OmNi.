@@ -8,10 +8,12 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
     "console": "node --env-file-if-exists=.env src/console.ts",
+    "import-sqlite": "node --env-file-if-exists=.env src/scripts/importSqlite.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
-    "discord.js": "^14"
+    "discord.js": "^14",
+    "mongodb": "^7.10.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

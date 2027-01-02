@@ -1,82 +1,95 @@
+import type { Filter } from 'mongodb';
 import { STARTING_BALANCE } from '../utils/economy.ts';
-import { all, changed, get, run } from './connection.ts';
+import { collection } from './connection.ts';
 
 export interface Account {
   balance: number;
-  last_daily: number;
-  last_work: number;
+  lastDaily: number;
+  lastWork: number;
   streak: number;
 }
 
-export function getAccount(guildId: string, userId: string): Account {
-  run('INSERT OR IGNORE INTO economy (guild, user, balance) VALUES (?, ?, ?)', guildId, userId, STARTING_BALANCE);
-  return get<Account>(
-    'SELECT balance, last_daily, last_work, streak FROM economy WHERE guild = ? AND user = ?', guildId, userId)!;
+export interface StoredAccount extends Account {
+  guildId: string;
+  userId: string;
 }
 
-export function claimDaily(guildId: string, userId: string, reward: number, streak: number, now: number): number {
-  getAccount(guildId, userId);
-  run('UPDATE economy SET balance = balance + ?, streak = ?, last_daily = ? WHERE guild = ? AND user = ?',
-    reward, streak, now, guildId, userId);
-  return getAccount(guildId, userId).balance;
+const NEW_ACCOUNT: Account = { balance: STARTING_BALANCE, lastDaily: 0, lastWork: 0, streak: 0 };
+const ACCOUNT_FIELDS = { projection: { _id: 0, balance: 1, lastDaily: 1, lastWork: 1, streak: 1 } } as const;
+
+export interface RobState {
+  lastRob: number;
+  protectedUntil: number;
 }
 
-export function claimWork(guildId: string, userId: string, pay: number, now: number): number {
-  getAccount(guildId, userId);
-  run('UPDATE economy SET balance = balance + ?, last_work = ? WHERE guild = ? AND user = ?', pay, now, guildId, userId);
-  return getAccount(guildId, userId).balance;
+interface StoredRobState extends RobState {
+  guildId: string;
+  userId: string;
 }
 
-// Moves coins between two accounts
-export function transfer(guildId: string, fromId: string, toId: string, amount: number): boolean {
-  getAccount(guildId, fromId);
-  getAccount(guildId, toId);
-  run('BEGIN');
-  try {
-    const taken = changed('UPDATE economy SET balance = balance - ? WHERE guild = ? AND user = ? AND balance >= ?',
-      amount, guildId, fromId, amount);
-    if (taken) run('UPDATE economy SET balance = balance + ? WHERE guild = ? AND user = ?', amount, guildId, toId);
-    run(taken ? 'COMMIT' : 'ROLLBACK');
-    return taken;
-  } catch (err) {
-    run('ROLLBACK');
-    throw err;
-  }
+const NO_ROBBERIES: RobState = { lastRob: 0, protectedUntil: 0 };
+
+export const accounts = () => collection<StoredAccount>('economy');
+export const robStates = () => collection<StoredRobState>('robState');
+
+export async function getAccount(guildId: string, userId: string): Promise<Account> {
+  const account = await accounts().findOneAndUpdate(
+    { guildId, userId }, { $setOnInsert: NEW_ACCOUNT }, { upsert: true, returnDocument: 'after', ...ACCOUNT_FIELDS });
+  return account ?? { ...NEW_ACCOUNT };
 }
 
-export const rankOf = (guildId: string, balance: number) =>
-  get<{ rank: number }>('SELECT COUNT(*) + 1 AS rank FROM economy WHERE guild = ? AND balance > ?', guildId, balance)?.rank ?? 1;
+async function updateBalance(
+  guildId: string, userId: string, condition: Filter<StoredAccount>,
+  update: { $inc: { balance: number }; $set?: Partial<Account> },
+): Promise<number | null> {
+  await getAccount(guildId, userId);
+  const account = await accounts().findOneAndUpdate(
+    { guildId, userId, ...condition }, update, { returnDocument: 'after', ...ACCOUNT_FIELDS });
+  return account?.balance ?? null;
+}
+
+export const claimDaily = (guildId: string, userId: string, previous: number, reward: number, streak: number, now: number) =>
+  updateBalance(guildId, userId, { lastDaily: previous }, { $inc: { balance: reward }, $set: { streak, lastDaily: now } });
+
+export const claimWork = (guildId: string, userId: string, previous: number, pay: number, now: number) =>
+  updateBalance(guildId, userId, { lastWork: previous }, { $inc: { balance: pay }, $set: { lastWork: now } });
+
+export const settleBet = (guildId: string, userId: string, bet: number, returned: number) =>
+  updateBalance(guildId, userId, { balance: { $gte: bet } }, { $inc: { balance: returned - bet } });
+
+export const takeBet = async (guildId: string, userId: string, bet: number) =>
+  await settleBet(guildId, userId, bet, 0) !== null;
+
+export async function payout(guildId: string, userId: string, amount: number): Promise<number> {
+  const balance = await updateBalance(guildId, userId, {}, { $inc: { balance: amount } });
+  return balance ?? amount;
+}
+
+export async function transfer(guildId: string, fromId: string, toId: string, amount: number): Promise<number | null> {
+  await getAccount(guildId, toId);
+  const remaining = await settleBet(guildId, fromId, amount, 0);
+  if (remaining !== null) await accounts().updateOne({ guildId, userId: toId }, { $inc: { balance: amount } });
+  return remaining;
+}
+
+export const rankOf = async (guildId: string, balance: number) =>
+  await accounts().countDocuments({ guildId, balance: { $gt: balance } }) + 1;
 
 export const topBalances = (guildId: string, limit = 10) =>
-  all<{ user: string; balance: number }>(
-    'SELECT user, balance FROM economy WHERE guild = ? ORDER BY balance DESC LIMIT ?', guildId, limit);
+  accounts().find({ guildId }, { projection: { _id: 0, userId: 1, balance: 1 } }).sort({ balance: -1 }).limit(limit).toArray();
 
-// Takes the bet and adds the winnings in one step. Returns the new balance, null if the player cannot afford it
-export function settleBet(guildId: string, userId: string, bet: number, returned: number): number | null {
-  getAccount(guildId, userId);
-  const ok = changed(
-    'UPDATE economy SET balance = balance - ? + ? WHERE guild = ? AND user = ? AND balance >= ?',
-    bet, returned, guildId, userId, bet);
-  return ok ? getAccount(guildId, userId).balance : null;
+export async function getRobState(guildId: string, userId: string): Promise<RobState> {
+  const state = await robStates().findOne({ guildId, userId }, { projection: { _id: 0, lastRob: 1, protectedUntil: 1 } });
+  return { ...NO_ROBBERIES, ...state };
 }
 
-export const takeBet = (guildId: string, userId: string, bet: number) => settleBet(guildId, userId, bet, 0) !== null;
-
-export function payout(guildId: string, userId: string, amount: number): number {
-  getAccount(guildId, userId);
-  run('UPDATE economy SET balance = balance + ? WHERE guild = ? AND user = ?', amount, guildId, userId);
-  return getAccount(guildId, userId).balance;
+export async function claimRobAttempt(guildId: string, userId: string, previous: number, now: number): Promise<boolean> {
+  await robStates().updateOne({ guildId, userId }, { $setOnInsert: NO_ROBBERIES }, { upsert: true });
+  const { modifiedCount } = await robStates().updateOne({ guildId, userId, lastRob: previous }, { $set: { lastRob: now } });
+  return modifiedCount > 0;
 }
 
-export const getRobState = (guildId: string, userId: string) =>
-  get<{ last_rob: number; protected_until: number }>(
-    'SELECT last_rob, protected_until FROM rob_state WHERE guild = ? AND user = ?', guildId, userId)
-  ?? { last_rob: 0, protected_until: 0 };
-
-export const setRobCooldown = (guildId: string, userId: string, at: number) =>
-  run('INSERT INTO rob_state (guild, user, last_rob) VALUES (?, ?, ?) ON CONFLICT(guild, user) DO UPDATE SET last_rob = excluded.last_rob',
-    guildId, userId, at);
-
-export const protectUser = (guildId: string, userId: string, until: number) =>
-  run('INSERT INTO rob_state (guild, user, protected_until) VALUES (?, ?, ?) ON CONFLICT(guild, user) DO UPDATE SET protected_until = excluded.protected_until',
-    guildId, userId, until);
+export async function protectUser(guildId: string, userId: string, until: number): Promise<void> {
+  await robStates().updateOne(
+    { guildId, userId }, { $set: { protectedUntil: until }, $setOnInsert: { lastRob: 0 } }, { upsert: true });
+}

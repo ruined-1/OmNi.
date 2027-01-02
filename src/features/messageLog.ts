@@ -7,7 +7,7 @@ const clip = (text: string | null | undefined) => text?.slice(0, FIELD_LIMIT) ||
 async function send(message: Message | PartialMessage, embed: EmbedBuilder): Promise<void> {
   const { guild } = message;
   if (!guild) return;
-  const channelId = getFilterSettings(guild.id).message_log;
+  const { messageLog: channelId } = await getFilterSettings(guild.id);
   if (!channelId || channelId === message.channelId) return;
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (channel?.isSendable()) await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(console.error);

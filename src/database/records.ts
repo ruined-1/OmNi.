@@ -1,4 +1,5 @@
-import { all, changed, get, run } from './connection.ts';
+import { collection } from './connection.ts';
+import { nextId } from './counters.ts';
 
 export interface ModRecord {
   id: number;
@@ -6,36 +7,47 @@ export interface ModRecord {
   reason: string;
 }
 
-const STRIKE_EXPIRY_DAYS = 30;
-const ACTIVE_INFRACTIONS = "FROM records WHERE guild = ? AND user = ? AND type = 'infraction' AND active = 1 AND at > ?";
-const expiryCutoff = () => Date.now() - STRIKE_EXPIRY_DAYS * 86_400_000;
-
-
-export function addRecord(guildId: string, userId: string, type: string, reason: string, modId: string): number {
-  const { lastInsertRowid } = run(
-    'INSERT INTO records (guild, user, type, reason, mod, at) VALUES (?, ?, ?, ?, ?, ?)',
-    guildId, userId, type, reason, modId, Date.now());
-  return Number(lastInsertRowid);
+export interface StoredRecord extends ModRecord {
+  guildId: string;
+  userId: string;
+  moderatorId: string;
+  createdAt: Date;
+  active: boolean;
 }
 
-export const activeInfractions = (guildId: string, userId: string) =>
-  all<ModRecord>(`SELECT id, type, reason ${ACTIVE_INFRACTIONS} ORDER BY id DESC`, guildId, userId, expiryCutoff());
+const INFRACTION = 'infraction';
+const STRIKE_EXPIRY_DAYS = 30;
+const SUMMARY = { projection: { _id: 0, id: 1, type: 1, reason: 1 } } as const;
+
+const records = () => collection<StoredRecord>('records');
+
+const activeInfractionFilter = (guildId: string, userId: string) => ({
+  guildId,
+  userId,
+  type: INFRACTION,
+  active: true,
+  createdAt: { $gt: new Date(Date.now() - STRIKE_EXPIRY_DAYS * 86_400_000) },
+});
+
+export async function addRecord(guildId: string, userId: string, type: string, reason: string, moderatorId: string): Promise<number> {
+  const id = await nextId('records');
+  await records().insertOne({ id, guildId, userId, type, reason, moderatorId, createdAt: new Date(), active: true });
+  return id;
+}
+
+export const activeInfractions = (guildId: string, userId: string): Promise<ModRecord[]> =>
+  records().find(activeInfractionFilter(guildId, userId), SUMMARY).sort({ id: -1 }).toArray();
 
 export const countActiveInfractions = (guildId: string, userId: string) =>
-  get<{ total: number }>(`SELECT COUNT(*) AS total ${ACTIVE_INFRACTIONS}`, guildId, userId, expiryCutoff())?.total ?? 0;
+  records().countDocuments(activeInfractionFilter(guildId, userId));
 
-export const pardonInfraction = (guildId: string, id: number) =>
-  changed("UPDATE records SET active = 0 WHERE id = ? AND guild = ? AND type = 'infraction' AND active = 1", id, guildId);
-
-export const moderationHistory = (guildId: string, userId: string, limit = 15) =>
-  all<ModRecord>(
-    "SELECT id, type, reason FROM records WHERE guild = ? AND user = ? AND type != 'infraction' ORDER BY id DESC LIMIT ?",
-    guildId, userId, limit);
-export interface CaseRecord extends ModRecord {
-  user: string;
-  mod: string;
-  at: number;
-  active: number;
+export async function pardonInfraction(guildId: string, id: number): Promise<boolean> {
+  const { modifiedCount } = await records().updateOne(
+    { id, guildId, type: INFRACTION, active: true }, { $set: { active: false } });
+  return modifiedCount > 0;
 }
-export const findCase = (guildId: string, id: number) =>
-  get<CaseRecord>('SELECT id, type, reason, user, mod, at, active FROM records WHERE guild = ? AND id = ?', guildId, id);
+
+export const moderationHistory = (guildId: string, userId: string, limit = 15): Promise<ModRecord[]> =>
+  records().find({ guildId, userId, type: { $ne: INFRACTION } }, SUMMARY).sort({ id: -1 }).limit(limit).toArray();
+
+export const findCase = (guildId: string, id: number) => records().findOne({ guildId, id });

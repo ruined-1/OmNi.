@@ -18,26 +18,26 @@ function wordFrom(interaction: SlashInteraction): string | null {
   return word.replaceAll(WILDCARD, '') ? word : null;
 }
 
-const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => unknown> = {
-  add(interaction) {
+const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => Promise<unknown>> = {
+  async add(interaction) {
     const word = wordFrom(interaction);
     if (!word) return replyEphemeral(interaction, 'Enter a word.');
     const severity = interaction.options.getString('severity', true) as Severity;
-    blockWord(interaction.guildId, word, severity);
+    await blockWord(interaction.guildId, word, severity);
     return respond(interaction, 'Blocked Word Added', {
       Word: `||${word.replaceAll('|', '')}||`, Punishment: severity, 'Added By': interaction.user,
     });
   },
-  remove(interaction) {
+  async remove(interaction) {
     const word = wordFrom(interaction);
     if (!word) return replyEphemeral(interaction, 'Enter a word.');
-    if (!unblockWord(interaction.guildId, word)) return replyEphemeral(interaction, 'That word is not on the list.');
+    if (!await unblockWord(interaction.guildId, word)) return replyEphemeral(interaction, 'That word is not on the list.');
     return respond(interaction, 'Blocked Word Removed', {
       Word: `||${word.replaceAll('|', '')}||`, 'Removed By': interaction.user,
     });
   },
-  list(interaction) {
-    const words = listBlockedWords(interaction.guildId);
+  async list(interaction) {
+    const words = await listBlockedWords(interaction.guildId);
     return respond(interaction, `Blocked Words (${words.length})`, {},
       words.map(entry => `- ||${entry.word.replaceAll('|', '')}|| (${entry.severity})`).join('\n') || 'No blocked words.');
   },

@@ -1,37 +1,65 @@
-import type { SQLInputValue } from 'node:sqlite';
 import type { Severity } from './automod.ts';
-import { all, changed, get, run } from './connection.ts';
+import { collection } from './connection.ts';
 
 export interface FilterSettings {
-  guild: string;
-  spam_on: number;
-  spam_limit: number;
-  spam_seconds: number;
-  spam_action: Severity;
-  links_on: number;
-  links_action: Severity;
-  message_log: string | null;
+  spamEnabled: boolean;
+  spamLimit: number;
+  spamSeconds: number;
+  spamAction: Severity;
+  linksEnabled: boolean;
+  linksAction: Severity;
+  messageLog: string | null;
+  allowedDomains: string[];
 }
 
-const DEFAULTS: Omit<FilterSettings, 'guild'> = {
-  spam_on: 0, spam_limit: 10, spam_seconds: 3, spam_action: 'mute',
-  links_on: 0, links_action: 'warn', message_log: null,
+export type FilterChanges = Partial<Omit<FilterSettings, 'allowedDomains'>>;
+
+type StoredFilters = Partial<FilterSettings> & { guildId: string };
+
+const DEFAULT_SETTINGS: FilterSettings = {
+  spamEnabled: false,
+  spamLimit: 10,
+  spamSeconds: 3,
+  spamAction: 'mute',
+  linksEnabled: false,
+  linksAction: 'warn',
+  messageLog: null,
+  allowedDomains: [],
 };
 
-export const getFilterSettings = (guildId: string): FilterSettings =>
-  get<FilterSettings>('SELECT * FROM filter_settings WHERE guild = ?', guildId) ?? { guild: guildId, ...DEFAULTS };
+const filters = () => collection<StoredFilters>('filters');
+const cache = new Map<string, FilterSettings>();
 
-export function updateFilterSettings(guildId: string, changes: Partial<Omit<FilterSettings, 'guild'>>): void {
-  run('INSERT OR IGNORE INTO filter_settings (guild) VALUES (?)', guildId);
-  for (const [column, value] of Object.entries(changes))
-    if (value !== undefined) run(`UPDATE filter_settings SET ${column} = ? WHERE guild = ?`, value as SQLInputValue, guildId);
+export async function getFilterSettings(guildId: string): Promise<FilterSettings> {
+  const cached = cache.get(guildId);
+  if (cached) return cached;
+
+  const stored = await filters().findOne({ guildId }, { projection: { _id: 0, guildId: 0 } });
+  const settings: FilterSettings = { ...DEFAULT_SETTINGS, ...stored };
+  settings.allowedDomains = [...settings.allowedDomains].sort();
+  cache.set(guildId, settings);
+  return settings;
 }
 
-export const listDomains = (guildId: string) =>
-  all<{ domain: string }>('SELECT domain FROM allowed_domains WHERE guild = ? ORDER BY domain', guildId).map(row => row.domain);
+async function updateFilters(guildId: string, update: object): Promise<number> {
+  const { modifiedCount, upsertedCount } = await filters().updateOne({ guildId }, update, { upsert: true });
+  cache.delete(guildId);
+  return modifiedCount + upsertedCount;
+}
 
-export const allowDomain = (guildId: string, domain: string) =>
-  run('INSERT OR IGNORE INTO allowed_domains (guild, domain) VALUES (?, ?)', guildId, domain);
+export async function updateFilterSettings(guildId: string, changes: FilterChanges): Promise<void> {
+  const updates = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+  if (Object.keys(updates).length) await updateFilters(guildId, { $set: updates });
+}
 
-export const removeDomain = (guildId: string, domain: string) =>
-  changed('DELETE FROM allowed_domains WHERE guild = ? AND domain = ?', guildId, domain);
+export const listDomains = async (guildId: string) => (await getFilterSettings(guildId)).allowedDomains;
+
+export async function allowDomain(guildId: string, domain: string): Promise<void> {
+  await updateFilters(guildId, { $addToSet: { allowedDomains: domain } });
+}
+
+export async function removeDomain(guildId: string, domain: string): Promise<boolean> {
+  const { modifiedCount } = await filters().updateOne({ guildId }, { $pull: { allowedDomains: domain } });
+  cache.delete(guildId);
+  return modifiedCount > 0;
+}

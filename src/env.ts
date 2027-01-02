@@ -11,7 +11,7 @@ export function optionalEnv(name: string): string | undefined {
 export const env = {
   get discordToken() { return requireEnv('DISCORD_TOKEN'); },
   get guildId() { return optionalEnv('GUILD_ID'); },
-  get dbPath() { return optionalEnv('DB_PATH') ?? 'bot.db'; },
+  get mongoUri() { return requireEnv('MONGODB_URI'); },
+  get mongoDatabase() { return optionalEnv('MONGODB_DB') ?? 'omni'; },
   get port() { return Number(optionalEnv('PORT') ?? 9747); },
-  get backupChannelId() { return optionalEnv('BACKUP_CHANNEL_ID'); },
 };

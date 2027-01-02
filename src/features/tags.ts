@@ -3,11 +3,10 @@ import {
   type ColorResolvable, type Message, type ModalSubmitInteraction,
 } from 'discord.js';
 import { getGuildConfig } from '../database/config.ts';
-import { findTag, listTagButtons, resolveKeyword, saveTag, type TagData } from '../database/tags.ts';
+import { resolveTag, saveTag, type TagData } from '../database/tags.ts';
 import type { CommandCategory } from '../types.ts';
 import { denyAccess, hasAccess } from '../utils/access.ts';
-import { replyEphemeral, respond} from '../utils/replies.ts';
-
+import { replyEphemeral, respond } from '../utils/replies.ts';
 
 const MODAL_PREFIX = 'tag:';
 const MODAL_TITLE_LIMIT = 45;
@@ -65,7 +64,7 @@ function buildEmbed(tag: TagData): EmbedBuilder {
 }
 
 export async function handleTagModal(interaction: ModalSubmitInteraction<'cached'>): Promise<unknown> {
-  if (!hasAccess(interaction, 'helper')) return denyAccess(interaction, 'helper');
+  if (!await hasAccess(interaction, 'helper')) return denyAccess(interaction, 'helper');
 
   const keyword = interaction.customId.slice(MODAL_PREFIX.length);
   const tag = Object.fromEntries(
@@ -74,9 +73,9 @@ export async function handleTagModal(interaction: ModalSubmitInteraction<'cached
   const problem = validationProblem(tag);
   if (problem) return replyEphemeral(interaction, problem);
 
-  saveTag(interaction.guildId, keyword, tag);
+  await saveTag(interaction.guildId, keyword, tag);
 
-  const { prefix } = getGuildConfig(interaction.guildId);
+  const { prefix } = await getGuildConfig(interaction.guildId);
   return respond(interaction, 'Keyword Saved', {
     Keyword: `\`${keyword}\``, Trigger: `\`${prefix}${keyword}\``, 'Saved By': interaction.user,
   });
@@ -84,17 +83,16 @@ export async function handleTagModal(interaction: ModalSubmitInteraction<'cached
 
 export async function handleTagTrigger(message: Message): Promise<void> {
   if (message.author.bot || !message.inGuild()) return;
-  const { prefix } = getGuildConfig(message.guildId);
+  const { prefix } = await getGuildConfig(message.guildId);
   if (!message.content.startsWith(prefix)) return;
 
-    const keyword = resolveKeyword(message.guildId, normalizeKeyword(message.content.slice(prefix.length)));
-  const tag = findTag(message.guildId, keyword);
+  const tag = await resolveTag(message.guildId, normalizeKeyword(message.content.slice(prefix.length)));
   if (!tag) return;
 
-  const buttons = listTagButtons(message.guildId, keyword).map(button =>
+  const buttons = (tag.buttons ?? []).map(button =>
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(button.label).setURL(button.url));
   await message.channel.send({
-    embeds: [buildEmbed(tag)],
+    embeds: [buildEmbed(tag.embed)],
     components: buttons.length ? [new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)] : [],
   });
 }

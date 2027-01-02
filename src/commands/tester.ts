@@ -25,7 +25,7 @@ const reasonOption = (option: SlashCommandStringOption) =>
   option.setName('reason').setDescription('Reason').setRequired(true).setMaxLength(MAX_REASON_LENGTH);
 
 async function setTesterRole(ctx: CommandContext, userId: string, assign: boolean): Promise<string> {
-  const roleId = getGuildConfig(ctx.guildId).tester_role;
+  const roleId = (await getGuildConfig(ctx.guildId)).testerRole;
   if (!roleId) return '';
   try {
     const member = await ctx.guild.members.fetch(userId);
@@ -43,9 +43,9 @@ export const testerRegister = {
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
-    if (findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Already registered.');
+    if (await findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Already registered.');
 
-    addTester(ctx.guildId, user.id);
+    await addTester(ctx.guildId, user.id);
     const roleNote = await setTesterRole(ctx, user.id, true);
     await logToModChannel(ctx.guild, 'Tester registered', { Tester: user, By: ctx.user });
     return respond(ctx, 'Tester Registered', { Tester: user, 'Registered By': ctx.user, Warning: roleNote.trim() || undefined });
@@ -59,7 +59,7 @@ export const testerRemove = {
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
-    if (!removeTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Not registered.');
+    if (!await removeTester(ctx.guildId, user.id)) return replyEphemeral(ctx, 'Not registered.');
 
     const roleNote = await setTesterRole(ctx, user.id, false);
     await logToModChannel(ctx.guild, 'Tester removed', { Tester: user, By: ctx.user });
@@ -75,7 +75,7 @@ export const testerPardon = {
   access: 'manager',
   async run(ctx) {
     const id = ctx.options.getInteger('id', true);
-    if (!pardonInfraction(ctx.guildId, id)) return replyEphemeral(ctx, 'No active infraction with that ID.');
+    if (!await pardonInfraction(ctx.guildId, id)) return replyEphemeral(ctx, 'No active infraction with that ID.');
 
     await logToModChannel(ctx.guild, `Infraction #${id} pardoned`, { By: ctx.user });
     return respond(ctx, 'Infraction Pardoned', { 'Infraction ID': `#${id}`, 'Pardoned By': ctx.user });
@@ -87,18 +87,18 @@ export const testerInfo = {
   category: 'Tester Management',
   textCommand: '.tester info',
   access: 'manager',
-  run(ctx) {
+  async run(ctx) {
     const user = ctx.options.getUser('user', true);
-    const tester = findTester(ctx.guildId, user.id);
+    const tester = await findTester(ctx.guildId, user.id);
     if (!tester) return replyEphemeral(ctx, 'Not registered.');
 
-    const infractions = activeInfractions(ctx.guildId, user.id);
-    const joined = tester.joined === null ? 'unknown' : discordTimestamp(tester.joined, 'D');
-        return respond(ctx, 'Tester Info', {
+    const infractions = await activeInfractions(ctx.guildId, user.id);
+    const joined = tester.joinedAt ? discordTimestamp(tester.joinedAt.getTime(), 'D') : 'unknown';
+    return respond(ctx, 'Tester Info', {
       Tester: user,
       Joined: joined,
       'Active Infractions': `${infractions.length}/${STRIKE_LIMIT}`,
-      'Playtests Attended': sessionsAttended(ctx.guildId, user.id),
+      'Playtests Attended': await sessionsAttended(ctx.guildId, user.id),
     }, infractions.slice(0, INFRACTIONS_SHOWN)
       .map(record => `- **#${record.id}** ${record.reason.slice(0, INFRACTION_PREVIEW_LENGTH)}`)
       .join('\n') || 'No active infractions.');
@@ -110,9 +110,9 @@ export const testerList = {
   category: 'Tester Management',
   textCommand: '.tester list',
   access: 'manager',
-  run(ctx) {
-    const testers = listTesters(ctx.guildId);
-    const mentions = testers.map(tester => `<@${tester.user}>`).join('\n');
+  async run(ctx) {
+    const testers = await listTesters(ctx.guildId);
+    const mentions = testers.map(tester => `<@${tester.userId}>`).join('\n');
     return respond(ctx, `Testers (${testers.length})`, {}, mentions || 'No testers yet.');
   },
 } satisfies TesterCommand;
@@ -128,11 +128,11 @@ export const testerInfract = {
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
-    if (!findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
+    if (!await findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
 
     const reason = ctx.options.getString('reason', true);
-    addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
-    const strikes = countActiveInfractions(ctx.guildId, user.id);
+    await addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
+    const strikes = await countActiveInfractions(ctx.guildId, user.id);
 
     const details = [
       `## Tester Infracted • ${user}`,
@@ -160,11 +160,11 @@ export const testerInfractLegacy = {
   access: 'manager',
   async run(ctx) {
     const user = ctx.options.getUser('user', true);
-    if (!findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
+    if (!await findTester(ctx.guildId, user.id)) return replyEphemeral(ctx, NOT_A_TESTER);
 
     const reason = ctx.options.getString('reason', true);
-    const id = addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
-    const strikes = activeInfractions(ctx.guildId, user.id).length;
+    const id = await addRecord(ctx.guildId, user.id, 'infraction', reason, ctx.user.id);
+    const strikes = await countActiveInfractions(ctx.guildId, user.id);
     await logToModChannel(ctx.guild, `Tester infraction #${id}`, { Tester: user, Reason: reason, Active: strikes, By: ctx.user });
     await user.send(`You received a tester infraction in ${ctx.guild.name}: ${reason}`).catch(ignore);
 

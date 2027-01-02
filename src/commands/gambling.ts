@@ -43,8 +43,8 @@ function parseBet(input: string, balance: number): number | string {
   return amount < GAMBLING.minBet || amount > GAMBLING.maxBet ? range : amount;
 }
 
-const betFrom = (interaction: SlashInteraction) =>
-  parseBet(interaction.options.getString('bet', true), getAccount(interaction.guildId, interaction.user.id).balance);
+const betFrom = async (interaction: SlashInteraction) =>
+  parseBet(interaction.options.getString('bet', true), (await getAccount(interaction.guildId, interaction.user.id)).balance);
 
 const BET_COMMANDS = new Set(['coinflip', 'dice', 'slots', 'roulette', 'blackjack']);
 
@@ -53,7 +53,7 @@ export async function handleBetAutocomplete(interaction: Interaction): Promise<b
   const focused = interaction.options.getFocused(true);
   if (focused.name !== 'bet') return false;
 
-  const { balance } = getAccount(interaction.guildId, interaction.user.id);
+  const { balance } = await getAccount(interaction.guildId, interaction.user.id);
   const typed = String(focused.value).trim().slice(0, 100);
   // A single row. Picking it keeps whatever was typed, so it never changes the bet.
   await interaction.respond([{ name: `💵 Your Balance: ${money(balance)}`, value: typed || 'wallet' }]).catch(ignore);
@@ -61,8 +61,8 @@ export async function handleBetAutocomplete(interaction: Interaction): Promise<b
 }
 
 // An admin-set outcome for this player, if any. Only used up when they can afford the bet
-const riggedFor = (interaction: SlashInteraction, bet: number): RigMode | null =>
-  getAccount(interaction.guildId, interaction.user.id).balance >= bet
+const riggedFor = async (interaction: SlashInteraction, bet: number): Promise<RigMode | null> =>
+  (await getAccount(interaction.guildId, interaction.user.id)).balance >= bet
     ? consumeRig(interaction.guildId, interaction.user.id) : null;
 
 const until = <T>(make: () => T, ok: (value: T) => boolean): T => {
@@ -90,8 +90,8 @@ const betStats = (bet: number, returned: number, balance: number) => [
 interface Table { icon: string; title: string }
 
 // Charges the bet, pays any winnings, and posts the result card
-function settle(interaction: SlashInteraction, table: Table, bet: number, returned: number, body: string) {
-  const balance = settleBet(interaction.guildId, interaction.user.id, bet, returned);
+async function settle(interaction: SlashInteraction, table: Table, bet: number, returned: number, body: string) {
+  const balance = await settleBet(interaction.guildId, interaction.user.id, bet, returned);
   if (balance === null) return cantAfford(interaction, bet);
   return richReply(interaction, {
     user: interaction.user, ...table, headline: headline(bet, returned), body,
@@ -112,11 +112,11 @@ const coinflip: SlashCommand = {
     .addStringOption(option => option.setName('side').setDescription('Your call').setRequired(true)
       .addChoices({ name: 'heads', value: 'heads' }, { name: 'tails', value: 'tails' }))),
   category: 'Gambling',
-  run(interaction) {
-    const bet = betFrom(interaction);
+  async run(interaction) {
+    const bet = await betFrom(interaction);
     if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const side = interaction.options.getString('side', true);
-    const rig = riggedFor(interaction, bet);
+    const rig = await riggedFor(interaction, bet);
     const landed = rig ? (rig === 'win' ? side : side === 'heads' ? 'tails' : 'heads') : pick(['heads', 'tails']);
     return settle(interaction, { icon: '🪙', title: 'Royal Coinflip' }, bet, landed === side ? bet * 2 : 0,
       `You called **${side}**.\nThe golden coin landed on **${landed}**.`);
@@ -128,10 +128,10 @@ const rollTwo = () => [randomInt(1, 6), randomInt(1, 6)] as const;
 const dice: SlashCommand = {
   data: game('dice', 'Roll two dice against the dealer', b => b.addStringOption(betOption)),
   category: 'Gambling',
-  run(interaction) {
-    const bet = betFrom(interaction);
+  async run(interaction) {
+    const bet = await betFrom(interaction);
     if (typeof bet === 'string') return replyEphemeral(interaction, bet);
-    const rig = riggedFor(interaction, bet);
+    const rig = await riggedFor(interaction, bet);
     const [[a, b], [c, d]] = until(() => [rollTwo(), rollTwo()] as const, ([mine, theirs]) => {
       const diff = mine[0] + mine[1] - (theirs[0] + theirs[1]);
       return rig === null || (rig === 'win' ? diff > 0 : diff < 0);
@@ -154,10 +154,10 @@ const spin = (): Reels => [pick(REEL), pick(REEL), pick(REEL)];
 const slots: SlashCommand = {
   data: game('slots', 'Spin the slot machine', b => b.addStringOption(betOption)),
   category: 'Gambling',
-  run(interaction) {
-    const bet = betFrom(interaction);
+  async run(interaction) {
+    const bet = await betFrom(interaction);
     if (typeof bet === 'string') return replyEphemeral(interaction, bet);
-    const rig = riggedFor(interaction, bet);
+    const rig = await riggedFor(interaction, bet);
     const reels: Reels = rig === 'win' ? ((s: string) => [s, s, s] as const)(pick(['🍒', '🍋', '🍇', '🔔']))
       : rig === 'lose' ? until(spin, r => new Set(r).size === 3) : spin();
     const [a, b, c] = reels;
@@ -197,14 +197,14 @@ const roulette: SlashCommand = {
     .addIntegerOption(option => option.setName('number').setDescription('Or a single number (pays 36x)')
       .setMinValue(0).setMaxValue(36))),
   category: 'Gambling',
-  run(interaction) {
-    const bet = betFrom(interaction);
+  async run(interaction) {
+    const bet = await betFrom(interaction);
     if (typeof bet === 'string') return replyEphemeral(interaction, bet);
     const choice = interaction.options.getString('pick');
     const number = interaction.options.getInteger('number');
     if ((choice === null) === (number === null)) return replyEphemeral(interaction, 'Choose either a pick or a number, not both.');
 
-    const rig = riggedFor(interaction, bet);
+    const rig = await riggedFor(interaction, bet);
     const wins = (n: number) => (number !== null ? n === number : OUTSIDE_BETS[choice!]!(n));
     const everyNumber = Array.from({ length: 37 }, (_, n) => n);
     const spun = rig ? pick(everyNumber.filter(n => wins(n) === (rig === 'win'))) : randomInt(0, 36);
@@ -236,6 +236,7 @@ const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 const FACE_CARDS = ['10', 'J', 'Q', 'K'];
 const TURN_LIMIT_MS = 120_000;
 const games = new Map<string, BlackjackGame>();
+const starting = new Set<string>();
 let nextGameId = 1;
 
 function newDeck(): Card[] {
@@ -285,7 +286,7 @@ function view(g: BlackjackGame, result?: Result) {
 }
 
 // Plays out the dealer, pays the player and ends the game
-function finish(g: BlackjackGame, natural = false, prefix = ''): Result {
+async function finish(g: BlackjackGame, natural = false, prefix = ''): Promise<Result> {
   clearTimeout(g.timer);
   games.delete(gameKey(g.guild, g.user));
 
@@ -305,15 +306,16 @@ function finish(g: BlackjackGame, natural = false, prefix = ''): Result {
   else if (player === dealer) { returned = g.bet; note = 'Push.'; }
   else note = 'The dealer wins.';
 
-  const balance = returned > 0 ? payout(g.guild, g.user, returned) : getAccount(g.guild, g.user).balance;
+  const balance = returned > 0 ? await payout(g.guild, g.user, returned) : (await getAccount(g.guild, g.user)).balance;
   return { note: prefix + note, returned, balance };
 }
 
 function arm(g: BlackjackGame): void {
   clearTimeout(g.timer);
-  g.timer = setTimeout(() => {
+  g.timer = setTimeout(async () => {
     if (games.get(gameKey(g.guild, g.user))?.id !== g.id) return;
-    g.interaction.editReply(view(g, finish(g, false, '⏰ Out of time, so you stand.\n'))).catch(ignore);
+    const result = await finish(g, false, '⏰ Out of time, so you stand.\n');
+    await g.interaction.editReply(view(g, result)).catch(ignore);
   }, TURN_LIMIT_MS);
   g.timer.unref();
 }
@@ -342,20 +344,26 @@ function deal(rig: RigMode | null): Pick<BlackjackGame, 'deck' | 'player' | 'dea
 const blackjack: SlashCommand = {
   data: game('blackjack', 'Play a hand of blackjack', b => b.addStringOption(betOption)),
   category: 'Gambling',
-  run(interaction) {
+  async run(interaction) {
     const { guildId, user } = interaction;
-    if (games.has(gameKey(guildId, user.id))) return replyEphemeral(interaction, 'You already have a blackjack game running.');
-    const bet = betFrom(interaction);
-    if (typeof bet === 'string') return replyEphemeral(interaction, bet);
-    if (!takeBet(guildId, user.id, bet)) return cantAfford(interaction, bet);
+    const key = gameKey(guildId, user.id);
+    if (games.has(key) || starting.has(key)) return replyEphemeral(interaction, 'You already have a blackjack game running.');
+    starting.add(key);
+    try {
+      const bet = await betFrom(interaction);
+      if (typeof bet === 'string') return replyEphemeral(interaction, bet);
+      if (!await takeBet(guildId, user.id, bet)) return cantAfford(interaction, bet);
 
-    const g: BlackjackGame = {
-      id: nextGameId++, guild: guildId, user: user.id, bet, ...deal(consumeRig(guildId, user.id)), interaction,
-    };
-    games.set(gameKey(guildId, user.id), g);
-    if (total(g.player) === 21) return interaction.reply(view(g, finish(g, true)));
-    arm(g);
-    return interaction.reply(view(g));
+      const g: BlackjackGame = {
+        id: nextGameId++, guild: guildId, user: user.id, bet, ...deal(await consumeRig(guildId, user.id)), interaction,
+      };
+      games.set(key, g);
+      if (total(g.player) === 21) return interaction.reply(view(g, await finish(g, true)));
+      arm(g);
+      return interaction.reply(view(g));
+    } finally {
+      starting.delete(key);
+    }
   },
 };
 
@@ -363,26 +371,33 @@ export async function handleGamblingInteraction(interaction: Interaction): Promi
   if (!interaction.inCachedGuild() || !interaction.isButton() || !interaction.customId.startsWith('bj:')) return false;
   try {
     const [, action, id] = interaction.customId.split(':');
-    const g = games.get(gameKey(interaction.guildId, interaction.user.id));
+    const key = gameKey(interaction.guildId, interaction.user.id);
+    const g = games.get(key);
+    const notYourGame = 'This is not your game, or it has already ended.';
     if (!g || String(g.id) !== id) {
-      await replyEphemeral(interaction, 'This is not your game, or it has already ended.');
+      await replyEphemeral(interaction, notYourGame);
       return true;
     }
 
     if (action === 'double') {
-      if (g.player.length !== 2 || !takeBet(g.guild, g.user, g.bet)) {
+      if (g.player.length !== 2 || !await takeBet(g.guild, g.user, g.bet)) {
         await replyEphemeral(interaction, `You cannot double down (you need ${money(g.bet)} more).`);
+        return true;
+      }
+      if (games.get(key) !== g) {
+        await payout(g.guild, g.user, g.bet);
+        await replyEphemeral(interaction, notYourGame);
         return true;
       }
       g.bet *= 2;
       g.player.push(g.deck.pop()!);
-      await interaction.update(view(g, finish(g)));
+      await interaction.update(view(g, await finish(g)));
     } else if (action === 'stand') {
-      await interaction.update(view(g, finish(g)));
+      await interaction.update(view(g, await finish(g)));
     } else {
       g.player.push(g.deck.pop()!);
       if (total(g.player) >= 21) {
-        await interaction.update(view(g, finish(g)));
+        await interaction.update(view(g, await finish(g)));
       } else {
         arm(g);
         await interaction.update(view(g));

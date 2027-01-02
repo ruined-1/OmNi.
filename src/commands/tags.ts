@@ -20,10 +20,10 @@ const tagSet: SlashCommand = {
   data: new SlashCommandBuilder().setName('tag-set').setDescription('Create or edit a keyword embed').addStringOption(keywordOption),
   category: 'Keyword Embeds',
   access: 'helper',
-  run(interaction) {
+  async run(interaction) {
     const keyword = keywordFrom(interaction);
     if (!KEYWORD_PATTERN.test(keyword)) return replyEphemeral(interaction, 'Use letters, numbers, - or _ only.');
-    return interaction.showModal(buildTagModal(keyword, findTag(interaction.guildId, keyword)));
+    return interaction.showModal(buildTagModal(keyword, await findTag(interaction.guildId, keyword)));
   },
 };
 
@@ -31,9 +31,9 @@ const tagDelete: SlashCommand = {
   data: new SlashCommandBuilder().setName('tag-delete').setDescription('Delete a keyword embed').addStringOption(keywordOption),
   category: 'Keyword Embeds',
   access: 'helper',
-  run(interaction) {
+  async run(interaction) {
     const keyword = keywordFrom(interaction);
-    if (!deleteTag(interaction.guildId, keyword)) return replyEphemeral(interaction, 'No such keyword.');
+    if (!await deleteTag(interaction.guildId, keyword)) return replyEphemeral(interaction, 'No such keyword.');
     return respond(interaction, 'Keyword Deleted', { Keyword: `\`${keyword}\``, 'Deleted By': interaction.user });
   },
 };
@@ -41,10 +41,10 @@ const tagDelete: SlashCommand = {
 const tagList: SlashCommand = {
   data: new SlashCommandBuilder().setName('tag-list').setDescription('List available keywords'),
   category: 'Keyword Embeds',
-  run(interaction) {
-    const { prefix } = getGuildConfig(interaction.guildId);
-    const keywords = listTagKeywords(interaction.guildId).map(keyword => `\`${prefix}${keyword}\``);
-    const aliases = listAliases(interaction.guildId).map(a => `- \`${prefix}${a.alias}\` → \`${prefix}${a.keyword}\``);
+  async run(interaction) {
+    const { prefix } = await getGuildConfig(interaction.guildId);
+    const keywords = (await listTagKeywords(interaction.guildId)).map(keyword => `\`${prefix}${keyword}\``);
+    const aliases = (await listAliases(interaction.guildId)).map(a => `- \`${prefix}${a.alias}\` → \`${prefix}${a.keyword}\``);
     const body = [keywords.join(', ') || 'No keywords yet.', ...(aliases.length ? ['', '**Aliases**', ...aliases] : [])].join('\n');
     return respond(interaction, `Keyword Embeds (${keywords.length})`, { Prefix: `\`${prefix}\`` }, body);
   },
@@ -59,19 +59,19 @@ const tagAlias: SlashCommand = {
       .addStringOption(option => option.setName('alias').setDescription('Alias').setRequired(true).setMaxLength(MAX_KEYWORD_LENGTH))),
   category: 'Keyword Embeds',
   access: 'helper',
-  run(interaction) {
+  async run(interaction) {
     const { guildId } = interaction;
     const alias = normalizeKeyword(interaction.options.getString('alias', true));
     if (interaction.options.getSubcommand() === 'remove') {
-      if (!removeAlias(guildId, alias)) return replyEphemeral(interaction, 'No such alias.');
+      if (!await removeAlias(guildId, alias)) return replyEphemeral(interaction, 'No such alias.');
       return respond(interaction, 'Alias Removed', { Alias: `\`${alias}\``, 'Removed By': interaction.user });
     }
     const keyword = keywordFrom(interaction);
     if (!KEYWORD_PATTERN.test(alias) || alias === 'help') return replyEphemeral(interaction, 'Use letters, numbers, - or _ only, and not "help".');
-    if (!findTag(guildId, keyword)) return replyEphemeral(interaction, 'That keyword does not exist.');
-    if (findTag(guildId, alias) || findAlias(guildId, alias)) return replyEphemeral(interaction, 'That name is already in use.');
-    addAlias(guildId, alias, keyword);
-    const { prefix } = getGuildConfig(guildId);
+    if (!await findTag(guildId, keyword)) return replyEphemeral(interaction, 'That keyword does not exist.');
+    if (await findTag(guildId, alias) || await findAlias(guildId, alias)) return replyEphemeral(interaction, 'That name is already in use.');
+    await addAlias(guildId, alias, keyword);
+    const { prefix } = await getGuildConfig(guildId);
     return respond(interaction, 'Alias Added', {
       Alias: `\`${prefix}${alias}\``, 'Opens': `\`${prefix}${keyword}\``, 'Added By': interaction.user,
     });
@@ -87,22 +87,22 @@ const tagButton: SlashCommand = {
       .addStringOption(option => option.setName('label').setDescription('Button text').setRequired(true).setMaxLength(80))),
   category: 'Keyword Embeds',
   access: 'helper',
-  run(interaction) {
+  async run(interaction) {
     const { guildId } = interaction;
     const keyword = keywordFrom(interaction);
-    if (!findTag(guildId, keyword)) return replyEphemeral(interaction, 'That keyword does not exist.');
+    if (!await findTag(guildId, keyword)) return replyEphemeral(interaction, 'That keyword does not exist.');
     const label = interaction.options.getString('label', true).trim();
-    const buttons = listTagButtons(guildId, keyword);
+    const buttons = await listTagButtons(guildId, keyword);
 
     if (interaction.options.getSubcommand() === 'remove') {
-      if (!removeTagButton(guildId, keyword, label)) return replyEphemeral(interaction, 'No button with that label.');
+      if (!await removeTagButton(guildId, keyword, label)) return replyEphemeral(interaction, 'No button with that label.');
       return respond(interaction, 'Button Removed', { Keyword: `\`${keyword}\``, Label: label, 'Removed By': interaction.user });
     }
     const url = interaction.options.getString('url', true).trim();
     if (!label || !(url.startsWith('https://') && URL.canParse(url))) return replyEphemeral(interaction, 'Enter a label and a valid https link.');
     if (buttons.length >= MAX_TAG_BUTTONS && !buttons.some(button => button.label === label))
       return replyEphemeral(interaction, `An embed can have up to ${MAX_TAG_BUTTONS} buttons.`);
-    addTagButton(guildId, keyword, label, url);
+    await addTagButton(guildId, keyword, label, url);
     return respond(interaction, 'Button Saved', { Keyword: `\`${keyword}\``, Label: label, Link: url, 'Added By': interaction.user });
   },
 };

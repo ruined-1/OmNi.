@@ -1,6 +1,6 @@
 import { PermissionFlagsBits, type GuildMember, type Message } from 'discord.js';
 import type { Severity } from '../database/automod.ts';
-import { getFilterSettings, listDomains } from '../database/filters.ts';
+import { getFilterSettings } from '../database/filters.ts';
 import { addRecord } from '../database/records.ts';
 import { ignore } from '../utils/helpers.ts';
 import { logToModChannel } from '../utils/modLog.ts';
@@ -29,10 +29,9 @@ function hostOf(link: string): string | null {
   }
 }
 
-function blockedHosts(content: string, guildId: string): string[] {
+function blockedHosts(content: string, allowed: string[]): string[] {
   const links = content.match(LINK_PATTERN);
   if (!links) return [];
-  const allowed = listDomains(guildId);
   const hosts = links.map(hostOf).filter((host): host is string => host !== null);
   return [...new Set(hosts.filter(host => !allowed.some(domain => host === domain || host.endsWith(`.${domain}`))))];
 }
@@ -61,7 +60,7 @@ async function punish(member: GuildMember, severity: Severity, reason: string, c
       if (severity === 'mute') await member.timeout(MUTE_MINUTES * 60_000, reason);
       await member.send(notice).catch(ignore);
     }
-    addRecord(member.guild.id, member.id, severity, reason, member.client.user.id);
+    await addRecord(member.guild.id, member.id, severity, reason, member.client.user.id);
     return true;
   } catch (err) {
     console.error(err);
@@ -89,29 +88,29 @@ async function trigger(
 
 export async function checkFilters(message: Message, edited = false): Promise<boolean> {
   if (message.author.bot || !message.inGuild()) return false;
-  const settings = getFilterSettings(message.guildId);
-  if (!settings.spam_on && !settings.links_on) return false;
+  const settings = await getFilterSettings(message.guildId);
+  if (!settings.spamEnabled && !settings.linksEnabled) return false;
 
   const member = message.member ?? await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member || member.permissions.has(PermissionFlagsBits.ManageMessages)) return false;
 
-  if (settings.links_on) {
-    const hosts = blockedHosts(message.content, message.guildId);
+  if (settings.linksEnabled) {
+    const hosts = blockedHosts(message.content, settings.allowedDomains);
     if (hosts.length) {
       await message.delete().catch(console.error);
-      return trigger(message, member, settings.links_action, 'Link Filter', 'posting a link that is not allowed',
+      return trigger(message, member, settings.linksAction, 'Link Filter', 'posting a link that is not allowed',
         hosts.join(', '), `||${hosts.join(', ')}||`);
     }
   }
 
-  if (settings.spam_on && !edited) {
-    const burst = trackSpam(message, settings.spam_seconds * 1000);
-    if (burst.length >= settings.spam_limit) {
+  if (settings.spamEnabled && !edited) {
+    const burst = trackSpam(message, settings.spamSeconds * 1000);
+    if (burst.length >= settings.spamLimit) {
       recent.delete(`${message.guildId}:${message.author.id}`);
       const here = burst.filter(sent => sent.channelId === message.channelId).map(sent => sent.id);
       await message.channel.bulkDelete(here, true).catch(console.error);
-      return trigger(message, member, settings.spam_action, 'Anti-Spam', 'spamming',
-        `${burst.length} messages in ${settings.spam_seconds}s`);
+      return trigger(message, member, settings.spamAction, 'Anti-Spam', 'spamming',
+        `${burst.length} messages in ${settings.spamSeconds}s`);
     }
   }
   return false;

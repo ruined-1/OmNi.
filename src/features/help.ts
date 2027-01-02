@@ -39,7 +39,7 @@ function permissionLabel({ access, data }: SlashCommand): string {
     .join(', ');
 }
 
-function canUse(command: SlashCommand, member: GuildMember): boolean {
+async function canUse(command: SlashCommand, member: GuildMember): Promise<boolean> {
   if (command.hidden) return false;
   if (command.access) {
     return hasAccess(
@@ -53,8 +53,9 @@ function canUse(command: SlashCommand, member: GuildMember): boolean {
     : member.permissions.has(BigInt(required));
 }
 
-function helpEntries(prefix: string, member: GuildMember): HelpEntry[] {
-  const entries = commands.filter(command => canUse(command, member)).flatMap(command => {
+async function helpEntries(prefix: string, member: GuildMember): Promise<HelpEntry[]> {
+  const usable = await Promise.all(commands.map(command => canUse(command, member)));
+  const entries = commands.filter((_, index) => usable[index]).flatMap(command => {
     const permission = permissionLabel(command);
     return commandUsages(command).map(usage => ({ ...usage, category: command.category, permission }));
   });
@@ -83,8 +84,8 @@ const plural = (count: number) => `${count} command${count === 1 ? '' : 's'}`;
 const text = (content: string) => new TextDisplayBuilder().setContent(content.slice(0, 3800));
 const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
-function helpView(prefix: string, page: string, ownerId: string, bot: User, member: GuildMember) {
-  const groups = Map.groupBy(helpEntries(prefix, member), entry => entry.category);
+async function helpView(prefix: string, page: string, ownerId: string, bot: User, member: GuildMember) {
+  const groups = Map.groupBy(await helpEntries(prefix, member), entry => entry.category);
   const entries = groups.get(page);
 
   const header = entries
@@ -124,12 +125,12 @@ function helpView(prefix: string, page: string, ownerId: string, bot: User, memb
 
 export async function handleHelpTrigger(message: Message): Promise<boolean> {
   if (message.author.bot || !message.inGuild()) return false;
-  const { prefix } = getGuildConfig(message.guildId);
+  const { prefix } = await getGuildConfig(message.guildId);
   if (!message.content.startsWith(prefix)) return false;
   if (normalizeKeyword(message.content.slice(prefix.length)) !== 'help') return false;
 
   const member = message.member ?? await message.guild.members.fetch(message.author.id);
-  await message.reply(helpView(prefix, 'home', message.author.id, message.client.user, member));
+  await message.reply(await helpView(prefix, 'home', message.author.id, message.client.user, member));
   return true;
 }
 
@@ -140,8 +141,8 @@ export async function handleHelpInteraction(interaction: Interaction): Promise<b
     await replyEphemeral(interaction, 'Type the help command yourself to get your own menu.');
     return true;
   }
-  const { prefix } = getGuildConfig(interaction.guildId);
-  await interaction.update(helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user, interaction.member));
+  const { prefix } = await getGuildConfig(interaction.guildId);
+  await interaction.update(await helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user, interaction.member));
   return true;
 }
 
@@ -149,10 +150,10 @@ export function createHelpCommand(): SlashCommand {
   return {
     data: new SlashCommandBuilder().setName('help').setDescription('Show the command list (only you can see it)'),
     category: 'Settings',
-    run(interaction) {
-      const { prefix } = getGuildConfig(interaction.guildId);
+    async run(interaction) {
+      const { prefix } = await getGuildConfig(interaction.guildId);
       return interaction.reply({
-        ...helpView(prefix, 'home', interaction.user.id, interaction.client.user, interaction.member),
+        ...await helpView(prefix, 'home', interaction.user.id, interaction.client.user, interaction.member),
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     },

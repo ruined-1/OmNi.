@@ -1,33 +1,40 @@
-import { all, changed, get, run } from './connection.ts';
+import { collection } from './connection.ts';
+import { nextId } from './counters.ts';
 
 export interface Announcement {
   id: number;
-  guild: string;
-  channel: string;
+  guildId: string;
+  channelId: string;
   title: string;
   body: string;
-  next_at: number;
-  repeat_ms: number;
-  ping_role: string | null;
+  nextAt: number;
+  repeatMs: number;
+  pingRole: string | null;
 }
 
 export const MAX_ANNOUNCEMENTS = 25;
 
-export function addAnnouncement(a: Omit<Announcement, 'id'>): number {
-  const { lastInsertRowid } = run(
-    'INSERT INTO announcements (guild, channel, title, body, next_at, repeat_ms, ping_role) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    a.guild, a.channel, a.title, a.body, a.next_at, a.repeat_ms, a.ping_role);
-  return Number(lastInsertRowid);
+const announcements = () => collection<Announcement>('announcements');
+
+export async function addAnnouncement(announcement: Omit<Announcement, 'id'>): Promise<number> {
+  const id = await nextId('announcements');
+  await announcements().insertOne({ id, ...announcement });
+  return id;
 }
 
-export const countAnnouncements = (guildId: string) =>
-  get<{ total: number }>('SELECT COUNT(*) AS total FROM announcements WHERE guild = ?', guildId)?.total ?? 0;
-export const listAnnouncements = (guildId: string) =>
-  all<Announcement>('SELECT * FROM announcements WHERE guild = ? ORDER BY next_at', guildId);
-export const deleteAnnouncement = (guildId: string, id: number) =>
-  changed('DELETE FROM announcements WHERE guild = ? AND id = ?', guildId, id);
-export const dueAnnouncements = () =>
-  all<Announcement>('SELECT * FROM announcements WHERE next_at <= ?', Date.now());
-export const rescheduleAnnouncement = (id: number, nextAt: number) =>
-  run('UPDATE announcements SET next_at = ? WHERE id = ?', nextAt, id);
-export const removeAnnouncement = (id: number) => run('DELETE FROM announcements WHERE id = ?', id);
+export const countAnnouncements = (guildId: string) => announcements().countDocuments({ guildId });
+
+export const listAnnouncements = (guildId: string) => announcements().find({ guildId }).sort({ nextAt: 1 }).toArray();
+
+export async function deleteAnnouncement(guildId: string, id: number): Promise<boolean> {
+  const { deletedCount } = await announcements().deleteOne({ guildId, id });
+  return deletedCount > 0;
+}
+
+export const dueAnnouncements = () => announcements().find({ nextAt: { $lte: Date.now() } }).toArray();
+
+export async function advanceAnnouncement({ id, nextAt }: Announcement, followingAt: number | null): Promise<boolean> {
+  const claim = { id, nextAt };
+  if (followingAt === null) return (await announcements().deleteOne(claim)).deletedCount > 0;
+  return (await announcements().updateOne(claim, { $set: { nextAt: followingAt } })).modifiedCount > 0;
+}

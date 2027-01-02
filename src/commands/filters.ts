@@ -4,7 +4,7 @@ import {
 } from 'discord.js';
 import { SEVERITIES, type Severity } from '../database/automod.ts';
 import {
-  allowDomain, getFilterSettings, listDomains, removeDomain, updateFilterSettings,
+  allowDomain, getFilterSettings, removeDomain, updateFilterSettings,
 } from '../database/filters.ts';
 import { findCase } from '../database/records.ts';
 import type { SlashCommand, SlashInteraction } from '../types.ts';
@@ -25,55 +25,57 @@ const cleanDomain = (input: string) =>
 const optionalAction = (interaction: SlashInteraction) =>
   (interaction.options.getString('action') as Severity | null) ?? undefined;
 
-const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => unknown> = {
-  spam(interaction) {
-    updateFilterSettings(interaction.guildId, {
-      spam_on: interaction.options.getBoolean('enabled', true) ? 1 : 0,
-      spam_limit: interaction.options.getInteger('messages') ?? undefined,
-      spam_seconds: interaction.options.getInteger('seconds') ?? undefined,
-      spam_action: optionalAction(interaction),
+const onOff = (enabled: boolean) => (enabled ? 'On' : 'Off');
+
+const SUBCOMMANDS: Record<string, (interaction: SlashInteraction) => Promise<unknown>> = {
+  async spam(interaction) {
+    await updateFilterSettings(interaction.guildId, {
+      spamEnabled: interaction.options.getBoolean('enabled', true),
+      spamLimit: interaction.options.getInteger('messages') ?? undefined,
+      spamSeconds: interaction.options.getInteger('seconds') ?? undefined,
+      spamAction: optionalAction(interaction),
     });
-    const s = getFilterSettings(interaction.guildId);
+    const settings = await getFilterSettings(interaction.guildId);
     return respond(interaction, 'Anti-Spam Updated', {
-      Status: s.spam_on ? 'On' : 'Off',
-      Trigger: `${s.spam_limit} messages in ${s.spam_seconds}s`,
-      Punishment: s.spam_action,
+      Status: onOff(settings.spamEnabled),
+      Trigger: `${settings.spamLimit} messages in ${settings.spamSeconds}s`,
+      Punishment: settings.spamAction,
       'Updated By': interaction.user,
     });
   },
-  links(interaction) {
-    updateFilterSettings(interaction.guildId, {
-      links_on: interaction.options.getBoolean('enabled', true) ? 1 : 0,
-      links_action: optionalAction(interaction),
+  async links(interaction) {
+    await updateFilterSettings(interaction.guildId, {
+      linksEnabled: interaction.options.getBoolean('enabled', true),
+      linksAction: optionalAction(interaction),
     });
-    const s = getFilterSettings(interaction.guildId);
+    const settings = await getFilterSettings(interaction.guildId);
     return respond(interaction, 'Link Filter Updated', {
-      Status: s.links_on ? 'On' : 'Off', Punishment: s.links_action, 'Updated By': interaction.user,
+      Status: onOff(settings.linksEnabled), Punishment: settings.linksAction, 'Updated By': interaction.user,
     });
   },
-  'allow-domain'(interaction) {
+  async 'allow-domain'(interaction) {
     const domain = cleanDomain(interaction.options.getString('domain', true));
     if (!DOMAIN_PATTERN.test(domain)) return replyEphemeral(interaction, 'That does not look like a domain.');
-    allowDomain(interaction.guildId, domain);
+    await allowDomain(interaction.guildId, domain);
     return respond(interaction, 'Domain Allowed', { Domain: domain, 'Added By': interaction.user });
   },
-  'remove-domain'(interaction) {
+  async 'remove-domain'(interaction) {
     const domain = cleanDomain(interaction.options.getString('domain', true));
-    if (!removeDomain(interaction.guildId, domain)) return replyEphemeral(interaction, 'That domain is not on the list.');
+    if (!await removeDomain(interaction.guildId, domain)) return replyEphemeral(interaction, 'That domain is not on the list.');
     return respond(interaction, 'Domain Removed', { Domain: domain, 'Removed By': interaction.user });
   },
-  'message-log'(interaction) {
+  async 'message-log'(interaction) {
     const channel = interaction.options.getChannel('channel');
-    updateFilterSettings(interaction.guildId, { message_log: channel?.id ?? null });
+    await updateFilterSettings(interaction.guildId, { messageLog: channel?.id ?? null });
     return respond(interaction, 'Message Log Updated', { Channel: channel ?? 'Off', 'Updated By': interaction.user });
   },
-  status(interaction) {
-    const s = getFilterSettings(interaction.guildId);
+  async status(interaction) {
+    const settings = await getFilterSettings(interaction.guildId);
     return respond(interaction, 'Filter Settings', {
-      'Anti-Spam': `${s.spam_on ? 'On' : 'Off'} (${s.spam_limit} messages in ${s.spam_seconds}s, ${s.spam_action})`,
-      'Link Filter': `${s.links_on ? 'On' : 'Off'} (${s.links_action})`,
-      'Allowed Domains': listDomains(interaction.guildId).join(', ') || 'None',
-      'Message Log': s.message_log ? `<#${s.message_log}>` : 'Off',
+      'Anti-Spam': `${onOff(settings.spamEnabled)} (${settings.spamLimit} messages in ${settings.spamSeconds}s, ${settings.spamAction})`,
+      'Link Filter': `${onOff(settings.linksEnabled)} (${settings.linksAction})`,
+      'Allowed Domains': settings.allowedDomains.join(', ') || 'None',
+      'Message Log': settings.messageLog ? `<#${settings.messageLog}>` : 'Off',
     });
   },
 };
@@ -104,22 +106,13 @@ const caseLookup: SlashCommand = {
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
     .addIntegerOption(option => option.setName('id').setDescription('Case number').setRequired(true).setMinValue(1)),
   category: 'Moderation',
-  run(interaction) {
-    const record = findCase(interaction.guildId, interaction.options.getInteger('id', true));
+  async run(interaction) {
+    const record = await findCase(interaction.guildId, interaction.options.getInteger('id', true));
     if (!record) return replyEphemeral(interaction, 'No case with that ID.');
-    const lines = [
-      `## Case #${record.id} • ${record.type}`,
-      '',
-      `* **User:** <@${record.user}>`,
-      `* **Moderator:** <@${record.mod}>`,
-      `* **Date:** ${discordTimestamp(record.at, 'f')}`,
-      `* **Reason:** ${record.reason}`,
-      ...(record.type === 'infraction' ? [`* **Status:** ${record.active ? 'Active' : 'Pardoned'}`] : []),
-    ];
     return respond(interaction, `Case #${record.id} • ${record.type}`, {
-      User: `<@${record.user}>`,
-      Moderator: `<@${record.mod}>`,
-      Date: discordTimestamp(record.at, 'f'),
+      User: `<@${record.userId}>`,
+      Moderator: `<@${record.moderatorId}>`,
+      Date: discordTimestamp(record.createdAt.getTime(), 'f'),
       Reason: record.reason,
       Status: record.type === 'infraction' ? (record.active ? 'Active' : 'Pardoned') : undefined,
     });
