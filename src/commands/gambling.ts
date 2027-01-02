@@ -38,7 +38,7 @@ function parseBet(input: string, balance: number): number | string {
   }
 
   match = text.match(/^(\d+(?:\.\d+)?)\s*([kmb])?$/);
-  if (!match) return 'Enter a number, or something like all, half, 1/4, 25% or 10k.';
+  if (!match) return 'Enter a number or type all, half, 1/4, 25% or 10k.';
   const amount = Math.floor(Number(match[1]) * (match[2] ? BET_SUFFIXES[match[2]]! : 1));
   return amount < GAMBLING.minBet || amount > GAMBLING.maxBet ? range : amount;
 }
@@ -56,7 +56,7 @@ export async function handleBetAutocomplete(interaction: Interaction): Promise<b
   const { balance } = getAccount(interaction.guildId, interaction.user.id);
   const typed = String(focused.value).trim().slice(0, 100);
   // A single row. Picking it keeps whatever was typed, so it never changes the bet.
-  await interaction.respond([{ name: `👛 Your wallet: ${money(balance)}`, value: typed || 'wallet' }]).catch(ignore);
+  await interaction.respond([{ name: `💵 Your Balance: ${money(balance)}`, value: typed || 'wallet' }]).catch(ignore);
   return true;
 }
 

@@ -2,7 +2,7 @@ import type { Client, Interaction, Message, PartialMessage, RepliableInteraction
 import { commands, commandsByName, runCommand } from '../commands/index.ts';
 import { env } from '../env.ts';
 import { checkMessage } from '../features/automod.ts';
-import { handleHelpTrigger } from '../features/help.ts';
+import { handleHelpInteraction, handleHelpTrigger } from '../features/help.ts';
 import { handleTagModal, handleTagTrigger, isTagModal } from '../features/tags.ts';
 import { handleTesterPrefix } from '../features/testerPrefix.ts';
 import { handleProgramInteraction } from '../features/testerPrograms.ts';
@@ -38,6 +38,7 @@ export async function onInteraction(interaction: Interaction): Promise<void> {
   if (!interaction.inCachedGuild()) return;
   if (await handleBetAutocomplete(interaction)) return;
   if (await handleProgramInteraction(interaction)) return;
+  if (await handleHelpInteraction(interaction)) return;
   if (await handleAnnouncementInteraction(interaction)) return;
   if (await handleGamblingInteraction(interaction)) return;
   if (await handleAdminInteraction(interaction)) return;

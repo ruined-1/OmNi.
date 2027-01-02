@@ -27,9 +27,9 @@ const balanceCommand: SlashCommand = {
     if (user.bot) return replyEphemeral(interaction, 'Bots do not have accounts.');
     const { balance } = getAccount(interaction.guildId, user.id);
     return richReply(interaction, {
-      user, icon: '👛', title: 'Wallet', headline: `${user.displayName}'s wallet`, color: COLORS.sky,
+      user, icon: '👛', title: 'Balance', headline: `${user.displayName}'s wallet`, color: COLORS.sky,
       stats: [
-        ['💰', 'Balance', money(balance)],
+        ['💰', 'You Have', money(balance)],
         ['🏆', 'Server Rank', `#${rankOf(interaction.guildId, balance)}`],
         ['✨', 'Status', tierOf(balance)],
       ],

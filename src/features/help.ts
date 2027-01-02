@@ -1,14 +1,15 @@
 import {
-  ContainerBuilder, MessageFlags, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder, type Message,
+  ActionRowBuilder, ContainerBuilder, MessageFlags, PermissionsBitField, SectionBuilder, SeparatorBuilder,
+  SeparatorSpacingSize, StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
+  type Interaction, type Message, type User,
 } from 'discord.js';
+import { replyEphemeral } from '../utils/replies.ts';
 import { commands } from '../commands/index.ts';
 import { getGuildConfig } from '../database/config.ts';
 import type { SlashCommand } from '../types.ts';
 import { accessLabel } from '../utils/access.ts';
 import { commandUsages, type CommandUsage } from '../utils/usage.ts';
 import { normalizeKeyword, tagTrigger } from './tags.ts';
-
-const HEADER = '# Bot Commands\n-# `<required>` `[optional]`';
 
 interface HelpEntry extends CommandUsage {
   category: string;
@@ -60,29 +61,54 @@ function formatSection(category: string, entries: HelpEntry[]): string {
   return [`## ${category}`, ...(shared ? [`-# ${shared}`] : []), ...lines].join('\n');
 }
 
-export function buildHelpSections(prefix: string): string[] {
-  const categories = Map.groupBy(helpEntries(prefix), entry => entry.category);
-  return [HEADER, ...Array.from(categories, ([category, entries]) => formatSection(category, entries))];
-}
+const HELP_COLOR = 0x5865f2;
+const CATEGORY_ICONS: Record<string, string> = {
+  'Tester Management': '🧪', Moderation: '🛡️', 'Keyword Embeds': '🏷️', Automod: '🤖',
+  Announcements: '📢', Economy: '💰', Gambling: '🎰', Settings: '⚙️',
+};
+const iconFor = (category: string) => CATEGORY_ICONS[category] ?? '📁';
+const plural = (count: number) => `${count} command${count === 1 ? '' : 's'}`;
+const text = (content: string) => new TextDisplayBuilder().setContent(content.slice(0, 3800));
+const divider = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small);
 
-const PAGE_LIMIT = 3500;
+function helpView(prefix: string, page: string, ownerId: string, bot: User) {
+  const groups = Map.groupBy(helpEntries(prefix), entry => entry.category);
+  const entries = groups.get(page);
 
-function paginate(sections: string[]): string[][] {
-  const pages: string[][] = [];
-  let page: string[] = [];
-  let length = 0;
-  for (const text of sections) {
-    const section = text.slice(0, 3900);
-    if (page.length && length + section.length > PAGE_LIMIT) {
-      pages.push(page);
-      page = [];
-      length = 0;
-    }
-    page.push(section);
-    length += section.length;
-  }
-  if (page.length) pages.push(page);
-  return pages;
+  const header = entries
+    ? `## ${iconFor(page)} ${page}\n-# Use the menu below to switch categories`
+    : [
+      '## 📖 ✦ HELP CENTER ✦',
+      'Pick a category from the menu below to see its commands.',
+      `-# Prefix: \`${prefix}\` • Tester text commands start with \`.\``,
+    ].join('\n');
+  const body = entries
+    ? formatSection(page, entries).split('\n').slice(1).join('\n')
+    : [...groups].map(([category, list]) => `${iconFor(category)} **${category}** › ${plural(list.length)}`).join('\n');
+
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`help:menu:${ownerId}`)
+    .setPlaceholder('Choose a category…')
+    .addOptions(
+      { label: 'Overview', value: 'home', description: 'Back to the start', emoji: { name: '🏠' }, default: page === 'home' },
+      ...[...groups].map(([category, list]) => ({
+        label: category, value: category, description: plural(list.length),
+        emoji: { name: iconFor(category) }, default: page === category,
+      })),
+    );
+
+  const container = new ContainerBuilder()
+    .setAccentColor(HELP_COLOR)
+    .addSectionComponents(new SectionBuilder()
+      .addTextDisplayComponents(text(header))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(bot.displayAvatarURL({ extension: 'png', size: 128 }))))
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(text(body))
+    .addSeparatorComponents(divider())
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu))
+    .addTextDisplayComponents(text('-# `<required>` `[optional]`'));
+
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [], repliedUser: false } };
 }
 
 export async function handleHelpTrigger(message: Message): Promise<boolean> {
@@ -91,19 +117,18 @@ export async function handleHelpTrigger(message: Message): Promise<boolean> {
   if (!message.content.startsWith(prefix)) return false;
   if (normalizeKeyword(message.content.slice(prefix.length)) !== 'help') return false;
 
-  for (const [index, sections] of paginate(buildHelpSections(prefix)).entries()) {
-    const container = new ContainerBuilder();
-    sections.forEach((section, i) => {
-      if (i) container.addSeparatorComponents(new SeparatorBuilder());
-      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(section));
-    });
-    const payload = {
-      components: [container],
-      flags: MessageFlags.IsComponentsV2 as const,
-      allowedMentions: { parse: [], repliedUser: false },
-    };
-    if (index === 0) await message.reply(payload);
-    else await message.channel.send(payload);
+  await message.reply(helpView(prefix, 'home', message.author.id, message.client.user));
+  return true;
+}
+
+export async function handleHelpInteraction(interaction: Interaction): Promise<boolean> {
+  if (!interaction.inCachedGuild() || !interaction.isStringSelectMenu() || !interaction.customId.startsWith('help:')) return false;
+  const ownerId = interaction.customId.split(':')[2] ?? '';
+  if (interaction.user.id !== ownerId) {
+    await replyEphemeral(interaction, 'Type the help command yourself to get your own menu.');
+    return true;
   }
+  const { prefix } = getGuildConfig(interaction.guildId);
+  await interaction.update(helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user));
   return true;
 }
