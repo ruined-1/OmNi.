@@ -1,6 +1,6 @@
 import {
   ActionRowBuilder, ContainerBuilder, MessageFlags, PermissionsBitField, SectionBuilder, SeparatorBuilder,
-  SeparatorSpacingSize, StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
+  SeparatorSpacingSize, SlashCommandBuilder, StringSelectMenuBuilder, TextDisplayBuilder, ThumbnailBuilder,
   type Interaction, type Message, type User,
 } from 'discord.js';
 import { replyEphemeral } from '../utils/replies.ts';
@@ -63,7 +63,7 @@ function formatSection(category: string, entries: HelpEntry[]): string {
 
 const HELP_COLOR = 0x5865f2;
 const CATEGORY_ICONS: Record<string, string> = {
-  'Tester Management': '🧪', Moderation: '🛡️', 'Keyword Embeds': '🏷️', Automod: '🤖',
+  'Tester Management': '🛠️', Moderation: '🛡️', 'Embed Management': '🏷️', Automod: '🤖',
   Announcements: '📢', Economy: '💰', Gambling: '🎰', Settings: '⚙️',
 };
 const iconFor = (category: string) => CATEGORY_ICONS[category] ?? '📁';
@@ -78,7 +78,7 @@ function helpView(prefix: string, page: string, ownerId: string, bot: User) {
   const header = entries
     ? `## ${iconFor(page)} ${page}\n-# Use the menu below to switch categories`
     : [
-      '## 📖 ✦ HELP CENTER ✦',
+      '## 📖 ✦ Bot Commands ✦',
       'Pick a category from the menu below to see its commands.',
       `-# Prefix: \`${prefix}\` • Tester text commands start with \`.\``,
     ].join('\n');
@@ -98,7 +98,6 @@ function helpView(prefix: string, page: string, ownerId: string, bot: User) {
     );
 
   const container = new ContainerBuilder()
-    .setAccentColor(HELP_COLOR)
     .addSectionComponents(new SectionBuilder()
       .addTextDisplayComponents(text(header))
       .setThumbnailAccessory(new ThumbnailBuilder().setURL(bot.displayAvatarURL({ extension: 'png', size: 128 }))))
@@ -131,4 +130,18 @@ export async function handleHelpInteraction(interaction: Interaction): Promise<b
   const { prefix } = getGuildConfig(interaction.guildId);
   await interaction.update(helpView(prefix, interaction.values[0] ?? 'home', ownerId, interaction.client.user));
   return true;
+}
+
+export function createHelpCommand(): SlashCommand {
+  return {
+    data: new SlashCommandBuilder().setName('help').setDescription('Show the command list (only you can see it)'),
+    category: 'Settings',
+    run(interaction) {
+      const { prefix } = getGuildConfig(interaction.guildId);
+      return interaction.reply({
+        ...helpView(prefix, 'home', interaction.user.id, interaction.client.user),
+        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+      });
+    },
+  };
 }

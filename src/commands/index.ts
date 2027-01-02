@@ -11,8 +11,10 @@ import { announcementCommands } from '../features/announcements.ts';
 import { economyCommands } from './economy.ts';
 import { gamblingCommands } from './gambling.ts';
 import { adminCommands } from './admin.ts';
+import { createHelpCommand } from '../features/help.ts';
 
 export const commands: readonly SlashCommand[] = [
+  createHelpCommand(),
   ...testerCommands,
   ...testerProgramCommands,
   ...moderationCommands,
