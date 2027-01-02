@@ -47,7 +47,6 @@ const betFrom = (interaction: SlashInteraction) =>
   parseBet(interaction.options.getString('bet', true), getAccount(interaction.guildId, interaction.user.id).balance);
 
 const BET_COMMANDS = new Set(['coinflip', 'dice', 'slots', 'roulette', 'blackjack']);
-const BET_PRESETS = [['Half', 'half'], ['Quarter', '1/4'], ['Tenth', '10%']] as const;
 
 export async function handleBetAutocomplete(interaction: Interaction): Promise<boolean> {
   if (!interaction.isAutocomplete() || !BET_COMMANDS.has(interaction.commandName) || !interaction.guildId) return false;
@@ -55,19 +54,9 @@ export async function handleBetAutocomplete(interaction: Interaction): Promise<b
   if (focused.name !== 'bet') return false;
 
   const { balance } = getAccount(interaction.guildId, interaction.user.id);
-  const typed = String(focused.value).trim();
-  const choices = [{ name: `👛 Your wallet: ${money(balance)}`, value: 'all' }];
-
-  if (typed) {
-    const amount = parseBet(typed, balance);
-    if (typeof amount === 'number') choices.push({ name: `Bet ${money(amount)}`, value: typed.slice(0, 100) });
-  } else {
-    for (const [label, value] of BET_PRESETS) {
-      const amount = parseBet(value, balance);
-      if (typeof amount === 'number') choices.push({ name: `${label} — ${money(amount)}`, value });
-    }
-  }
-  await interaction.respond(choices).catch(ignore);
+  const typed = String(focused.value).trim().slice(0, 100);
+  // A single row. Picking it keeps whatever was typed, so it never changes the bet.
+  await interaction.respond([{ name: `👛 Your wallet: ${money(balance)}`, value: typed || 'wallet' }]).catch(ignore);
   return true;
 }
 
